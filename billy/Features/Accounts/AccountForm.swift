@@ -48,6 +48,8 @@ struct AccountForm: View {
                         HStack(spacing: 4) {
                             TextField("0,00", text: $draft.balanceText)
                                 .multilineTextAlignment(.trailing)
+                                // On Mac the field does not stretch: pin it against the currency symbol.
+                                .frame(maxWidth: .infinity, alignment: .trailing)
                                 .monospacedDigit()
                                 #if os(iOS)
                                 .keyboardType(.decimalPad)

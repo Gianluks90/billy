@@ -88,6 +88,14 @@ Comportamenti decisi al passo 4 (ricorrenze e promemoria):
 - **Testi**: per ora solo il tono amichevole scritto a mano ("Psst, Affitto (€ 780) arriva tra 3 giorni."), da spostare in `BillyVoice` al passo 8. Il nome è quello digitato dall'utente, quindi non si può mettere l'articolo davanti.
 - **Home**: il blocco soft mostra la prossima spesa ricorrente come "In arrivo", e come **"Da registrare"** quando è di oggi o in ritardo ("Affitto, in ritardo di 2 giorni"): una ricorrenza manuale scaduta non deve mai sparire. Un tap apre il foglio Ricorrenze (stessa schermata della riga nel tab Movimenti), dove si registra o si salta.
 
+Comportamenti decisi al passo 5 (grafici):
+- **Dove**: tab Grafici (`ChartsView`), due blocchi: "Spese/Entrate per mese" (`MonthlyBarChart`, selettore Spese/Entrate e intervallo 6/12 mesi) e "Saldo nel tempo" (`TrendChart`).
+- **Logica pura** in `Core/Charts/ChartData.swift` (testata): i trasferimenti non contano mai; la **media** è sui mesi completi, esclude il mese corrente e i mesi vuoti prima del primo movimento (uno zero in mezzo è uno zero vero); lo **storico del saldo** parte dal mese del primo movimento e finisce oggi, quindi l'ultimo punto coincide col totale della Home.
+- **La tendenza NON è il Forecast**: è la continuazione semplice della variazione media mensile (ultimi 6 mesi completi), tratteggiata. Non conosce ricorrenze né spese previste. Il vero Forecast arriva al passo 7.
+- **Accessibilità**: ogni barra/punto ha etichetta e valore; il riepilogo sopra il grafico è testo; la legenda distingue pieno/tratteggiato, non solo il colore. Lo `y` è `Double` solo per disegnare (centesimi / 100), mai per calcolare.
+- **Dati di esempio**: `PreviewData` ha 5 mesi di storia in più, con i saldi iniziali corretti perché i totali (Home € 12.480) non cambino.
+- **Mac**: un `Picker` segmentato riempie la riga solo se mostra l'etichetta (`.labelsHidden()` solo fuori da macOS); `.frame(maxWidth:)` non basta. Nei grafici resta stretto e centrato (look nativo Mac).
+
 ## Logica chiave (Swift puro, con test unitari)
 
 Test: target `billyTests` (Swift Testing) con l'app `billy` come host (`TEST_HOST`, `BUNDLE_LOADER = $(TEST_HOST)` e dipendenza dal target `billy`; non puntare a mano al `.debug.dylib`). Lo scheme `billy` esegue già i test. I dati di esempio (`PreviewData`, solo DEBUG) stanno in uno store in memoria senza CloudKit; i test sul modello (`PersistenceModelTests`) fanno rispettare i vincoli CloudKit di sopra.
@@ -187,6 +195,7 @@ Billy/
   Core/
     Persistence/       PersistenceController, modello .xcdatamodeld, store private+shared
     Money/             Money (centesimi + valuta), formattazione
+    Charts/            ChartData (totali mensili, media, storico saldo, tendenza)
     Recurrence/        RecurrenceSchedule (date), RecurrenceBooking (registra/salta)
     Reminders/         ReminderPlanner, ReminderScheduler, ReminderCoordinator, impostazioni
     Forecast/          motore di previsione e "posso permettermelo?"

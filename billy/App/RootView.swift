@@ -17,7 +17,7 @@ struct RootView: View {
                 MovementsView()
             }
             Tab("Grafici", systemImage: "chart.bar.xaxis") {
-                PlaceholderTab(title: "Grafici", systemImage: "chart.bar.xaxis")
+                ChartsView()
             }
             Tab("Obiettivi", systemImage: "target") {
                 PlaceholderTab(title: "Obiettivi", systemImage: "target")

@@ -1,0 +1,254 @@
+//
+//  ChartDataTests.swift
+//  billyTests
+//
+
+import Foundation
+import Testing
+@testable import billy
+
+/// A fixed calendar, so the results don't depend on where the tests run.
+private let rome: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Europe/Rome") ?? .gmt
+    calendar.locale = Locale(identifier: "it_IT")
+    return calendar
+}()
+
+private func date(_ year: Int, _ month: Int, _ day: Int, hour: Int = 0) -> Date {
+    rome.date(from: DateComponents(year: year, month: month, day: day, hour: hour)) ?? .distantPast
+}
+
+private func movement(_ kind: MovementKind, _ cents: Int64, _ date: Date, currency: String = "EUR") -> ChartMovement {
+    ChartMovement(date: date, kind: kind, cents: cents, currencyCode: currency)
+}
+
+private let now = date(2026, 11, 28, hour: 15)
+
+/// A year of simple life, easy to follow by hand (amounts in cents).
+private let movements: [ChartMovement] = [
+    movement(.expense, 10_000, date(2026, 7, 10)),
+    movement(.expense, 20_000, date(2026, 8, 5)),
+    movement(.income, 100_000, date(2026, 8, 25)),
+    movement(.expense, 30_000, date(2026, 9, 12)),
+    movement(.expense, 40_000, date(2026, 10, 3)),
+    movement(.transfer, 500_000, date(2026, 10, 20)),
+    movement(.expense, 5_000, date(2026, 11, 2)),
+    movement(.expense, 7_000, date(2026, 11, 20)),
+    movement(.expense, 9_000, date(2026, 12, 1)), // in the future: not part of today
+    movement(.expense, 99_900, date(2026, 11, 15), currency: "USD") // another currency: never mixed in
+]
+
+struct MonthlyTotalsTests {
+
+    @Test func eachMonthHasItsTotalAndTheLastOneIsTheCurrent() {
+        let totals = ChartData.monthlyTotals(movements, kind: .expense, currencyCode: "EUR", months: 6, now: now, calendar: rome)
+
+        #expect(totals.map(\.month) == [
+            date(2026, 6, 1), date(2026, 7, 1), date(2026, 8, 1), date(2026, 9, 1), date(2026, 10, 1), date(2026, 11, 1)
+        ])
+        // The transfer is not spending, the December expense is not November, the dollars are not euros.
+        #expect(totals.map(\.cents) == [0, 10_000, 20_000, 30_000, 40_000, 12_000])
+        #expect(totals.map(\.isCurrent) == [false, false, false, false, false, true])
+    }
+
+    @Test func incomeIsTotalledOnItsOwn() {
+        let totals = ChartData.monthlyTotals(movements, kind: .income, currencyCode: "EUR", months: 6, now: now, calendar: rome)
+        #expect(totals.map(\.cents) == [0, 0, 100_000, 0, 0, 0])
+    }
+
+    @Test func theRangeIsTheNumberOfMonthsAsked() {
+        #expect(ChartData.monthlyTotals(movements, kind: .expense, currencyCode: "EUR", months: 12, now: now, calendar: rome).count == 12)
+        let one = ChartData.monthlyTotals(movements, kind: .expense, currencyCode: "EUR", months: 1, now: now, calendar: rome)
+        #expect(one.count == 1)
+        #expect(one.first?.isCurrent == true)
+        #expect(ChartData.monthlyTotals(movements, kind: .expense, currencyCode: "EUR", months: 0, now: now, calendar: rome).count == 1)
+    }
+
+    @Test func monthsAcrossTheNewYearAreInOrder() {
+        let totals = ChartData.monthlyTotals([], kind: .expense, currencyCode: "EUR", months: 4, now: date(2027, 2, 10), calendar: rome)
+        #expect(totals.map(\.month) == [date(2026, 11, 1), date(2026, 12, 1), date(2027, 1, 1), date(2027, 2, 1)])
+    }
+
+    @Test func aMovementOnTheFirstSecondOfTheMonthBelongsToThatMonth() {
+        let edge = [movement(.expense, 100, date(2026, 11, 1))]
+        let totals = ChartData.monthlyTotals(edge, kind: .expense, currencyCode: "EUR", months: 2, now: now, calendar: rome)
+        #expect(totals.map(\.cents) == [0, 100])
+    }
+}
+
+struct AverageTests {
+    private func totals(_ cents: [Int64], currentLast: Bool = true) -> [ChartData.MonthlyTotal] {
+        cents.enumerated().map { index, value in
+            ChartData.MonthlyTotal(
+                month: date(2026, 1 + index, 1),
+                cents: value,
+                isCurrent: currentLast && index == cents.count - 1
+            )
+        }
+    }
+
+    @Test func theCurrentMonthIsLeftOut() {
+        let all = ChartData.monthlyTotals(movements, kind: .expense, currencyCode: "EUR", months: 6, now: now, calendar: rome)
+        // Jul..Oct: (10 + 20 + 30 + 40) / 4 = 25 euros. The 120 euros of November so far do not count.
+        #expect(ChartData.averageOfCompletedMonths(all) == 25_000)
+    }
+
+    @Test func monthsBeforeTheFirstOneWithDataAreNotZerosInTheAverage() {
+        #expect(ChartData.averageOfCompletedMonths(totals([0, 0, 600, 800, 999])) == 700)
+    }
+
+    @Test func aZeroInTheMiddleIsARealZero() {
+        #expect(ChartData.averageOfCompletedMonths(totals([300, 0, 300, 999])) == 200)
+    }
+
+    @Test func thereIsNoAverageWithoutACompletedMonth() {
+        #expect(ChartData.averageOfCompletedMonths(totals([0, 0, 500])) == nil)
+        #expect(ChartData.averageOfCompletedMonths(totals([500])) == nil)
+        #expect(ChartData.averageOfCompletedMonths([]) == nil)
+    }
+
+    @Test func theAverageIsRoundedToTheNearestCent() {
+        #expect(ChartData.averageOfCompletedMonths(totals([100, 101, 999])) == 101) // 100.5 rounds up
+        #expect(ChartData.averageOfCompletedMonths(totals([100, 100, 101, 999])) == 100) // 100.33 rounds down
+    }
+}
+
+struct BalanceHistoryTests {
+
+    @Test func theBalanceIsTrackedMonthByMonthFromTheFirstMovement() {
+        let history = ChartData.balanceHistory(movements, initialCents: 500_000, currencyCode: "EUR", months: 6, now: now, calendar: rome)
+
+        // June has no history behind it, so it is skipped. The transfer changes nothing.
+        #expect(history.map(\.date) == [date(2026, 7, 31), date(2026, 8, 31), date(2026, 9, 30), date(2026, 10, 31), now])
+        #expect(history.map(\.cents) == [490_000, 570_000, 540_000, 500_000, 488_000])
+    }
+
+    @Test func todayDoesNotCountTheFuture() {
+        let history = ChartData.balanceHistory(movements, initialCents: 500_000, currencyCode: "EUR", months: 6, now: now, calendar: rome)
+        // 500.000 - 10.000 - 20.000 + 100.000 - 30.000 - 40.000 - 5.000 - 7.000 = 488.000, without the 9.000 of December.
+        #expect(history.last?.cents == 488_000)
+    }
+
+    @Test func noMovementsMeansNoHistory() {
+        #expect(ChartData.balanceHistory([], initialCents: 500_000, currencyCode: "EUR", months: 6, now: now, calendar: rome).isEmpty)
+        // Only transfers: nothing to draw either.
+        let onlyTransfers = [movement(.transfer, 1_000, date(2026, 10, 1))]
+        #expect(ChartData.balanceHistory(onlyTransfers, initialCents: 500_000, currencyCode: "EUR", months: 6, now: now, calendar: rome).isEmpty)
+    }
+
+    @Test func aRecentStartGivesAShortHistory() {
+        let recent = [movement(.expense, 1_000, date(2026, 11, 3))]
+        let history = ChartData.balanceHistory(recent, initialCents: 10_000, currencyCode: "EUR", months: 12, now: now, calendar: rome)
+        #expect(history.map(\.cents) == [9_000])
+    }
+
+    @Test func theHistoryEndsAtTheCurrentBalance() {
+        // The last point is what the Home shows as the total: initial balance plus everything up to today.
+        let history = ChartData.balanceHistory(movements, initialCents: 500_000, currencyCode: "EUR", months: 12, now: now, calendar: rome)
+        let signed = movements
+            .filter { $0.currencyCode == "EUR" && $0.kind != .transfer && $0.date <= now }
+            .reduce(Int64(500_000)) { $0 + $1.kind.sign * $1.cents }
+        #expect(history.last?.cents == signed)
+    }
+}
+
+struct TrendTests {
+    private func point(_ month: Int, _ cents: Int64) -> ChartData.BalancePoint {
+        ChartData.BalancePoint(date: date(2026, month, 28), cents: cents)
+    }
+
+    @Test func theAverageChangeLooksAtCompletedMonthsOnly() {
+        let history = ChartData.balanceHistory(movements, initialCents: 500_000, currencyCode: "EUR", months: 6, now: now, calendar: rome)
+        // Jul..Oct: +80.000, -30.000, -40.000 -> +10.000 / 3 = 3.333 cents a month.
+        #expect(ChartData.averageMonthlyChange(history) == 3_333)
+    }
+
+    @Test func halvesRoundAwayFromZero() {
+        // Changes of -10 and -11: -10.5 rounds to -11.
+        #expect(ChartData.averageMonthlyChange([point(8, 1_000), point(9, 990), point(10, 979), point(11, 5)]) == -11)
+        #expect(ChartData.averageMonthlyChange([point(8, 1_000), point(9, 1_010), point(10, 1_021), point(11, 5)]) == 11)
+    }
+
+    @Test func itNeedsAtLeastTwoCompletedMonths() {
+        #expect(ChartData.averageMonthlyChange([]) == nil)
+        #expect(ChartData.averageMonthlyChange([point(11, 100)]) == nil)
+        #expect(ChartData.averageMonthlyChange([point(10, 100), point(11, 90)]) == nil) // one completed + today
+        #expect(ChartData.averageMonthlyChange([point(9, 100), point(10, 90), point(11, 80)]) != nil)
+    }
+
+    @Test func theTrendStartsTodayAndContinuesMonthByMonth() {
+        let history = ChartData.balanceHistory(movements, initialCents: 500_000, currencyCode: "EUR", months: 6, now: now, calendar: rome)
+        let trend = ChartData.trend(from: history, monthsAhead: 3, calendar: rome)
+
+        #expect(trend.first == history.last) // the dashed line starts where the real one ends
+        #expect(trend.map(\.date) == [now, date(2026, 12, 31), date(2027, 1, 31), date(2027, 2, 28)])
+        #expect(trend.map(\.cents) == [488_000, 491_333, 494_666, 497_999])
+    }
+
+    @Test func aFallingBalanceKeepsFalling() {
+        let history = [point(7, 1_000_00), point(8, 900_00), point(9, 800_00), point(10, 700_00), point(11, 650_00)]
+        let trend = ChartData.trend(from: history, monthsAhead: 2, calendar: rome)
+        #expect(trend.map(\.cents) == [650_00, 550_00, 450_00])
+    }
+
+    @Test func thereIsNoTrendWithoutEnoughHistory() {
+        #expect(ChartData.trend(from: [], calendar: rome).isEmpty)
+        #expect(ChartData.trend(from: [point(10, 100), point(11, 90)], calendar: rome).isEmpty)
+    }
+}
+
+/// The charts fed by the sample household: the pieces fit together with the rest of the app.
+@MainActor
+struct ChartsSnapshotTests {
+    private func household() throws -> Household {
+        try #require(try PersistenceController.preview.viewContext.currentHousehold())
+    }
+
+    @Test func theSnapshotReadsTheHousehold() throws {
+        let snapshot = ChartsSnapshot(household: try household())
+        #expect(snapshot.currencyCode == "EUR")
+        #expect(snapshot.hasHistory)
+        #expect(!snapshot.movements.isEmpty)
+    }
+
+    @Test func theBalanceHistoryEndsAtTheTotalShownOnTheHome() throws {
+        let household = try household()
+        let snapshot = ChartsSnapshot(household: household)
+        let history = ChartData.balanceHistory(
+            snapshot.movements, initialCents: snapshot.initialCents, currencyCode: snapshot.currencyCode, months: 12, now: .now
+        )
+        // Two different roads (the charts add up movements, the Home reads each account) to the same number.
+        #expect(history.last?.cents == HomeSnapshot(household: household).total.cents)
+    }
+
+    @Test func theSampleHistoryFillsTheLastMonths() throws {
+        let snapshot = ChartsSnapshot(household: try household())
+        let totals = ChartData.monthlyTotals(snapshot.movements, kind: .expense, currencyCode: "EUR", months: 6, now: .now)
+
+        #expect(totals.count == 6)
+        #expect(totals.last?.isCurrent == true)
+        // Five earlier months of sample life, each with spending in it.
+        #expect(totals.dropLast().allSatisfy { $0.cents > 0 })
+        let average = try #require(ChartData.averageOfCompletedMonths(totals))
+        #expect(average > 0)
+    }
+
+    @Test func theSampleIncomeIsTheSalary() throws {
+        let snapshot = ChartsSnapshot(household: try household())
+        let totals = ChartData.monthlyTotals(snapshot.movements, kind: .income, currencyCode: "EUR", months: 6, now: .now)
+        // The salary of the five earlier months is the same every time.
+        let earlier = totals.dropLast().map(\.cents)
+        #expect(earlier.dropFirst().allSatisfy { $0 == 190_000 })
+    }
+
+    @Test func theSampleHasATrend() throws {
+        let snapshot = ChartsSnapshot(household: try household())
+        let history = ChartData.balanceHistory(
+            snapshot.movements, initialCents: snapshot.initialCents, currencyCode: "EUR", months: 12, now: .now
+        )
+        #expect(history.count >= 4)
+        #expect(ChartData.averageMonthlyChange(history) != nil)
+        #expect(!ChartData.trend(from: history).isEmpty)
+    }
+}

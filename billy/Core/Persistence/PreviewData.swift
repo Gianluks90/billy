@@ -59,9 +59,36 @@ enum PreviewData {
             account.household = household
             return account
         }
-        // Initial balances are chosen so that, after the sample movements below, the four accounts add up to € 12.480.
-        let main = makeAccount("Conto principale", .bank, balanceCents: 361_150, shared: true)
-        let card = makeAccount("Carta", .card, balanceCents: 120_000)
+        // History: five earlier months of ordinary life, so the charts have something to show.
+        struct HistoryRow {
+            let monthsAgo: Int
+            let day: Int
+            let kind: MovementKind
+            let cents: Int64
+            let category: CategoryCode
+            let note: String
+            let onCard: Bool
+        }
+        let history: [HistoryRow] = (1...5).flatMap { k -> [HistoryRow] in
+            let step = Int64(k)
+            return [
+                HistoryRow(monthsAgo: k, day: 1, kind: .expense, cents: 78_000, category: .casa, note: "Affitto", onCard: false),
+                HistoryRow(monthsAgo: k, day: 8, kind: .expense, cents: 21_000 + step * 1_800, category: .cibo, note: "Spesa del mese", onCard: false),
+                HistoryRow(monthsAgo: k, day: 14, kind: .expense, cents: 4_000 + Int64((k * 7) % 5) * 2_500, category: .svago, note: "Serata", onCard: true),
+                HistoryRow(monthsAgo: k, day: 19, kind: .expense, cents: 6_500, category: .trasporti, note: "Abbonamento treno", onCard: true),
+                HistoryRow(monthsAgo: k, day: 22, kind: .expense, cents: 7_500 + Int64(k % 2) * 6_000, category: .shopping, note: "Acquisti", onCard: true),
+                HistoryRow(monthsAgo: k, day: 27, kind: .income, cents: 190_000, category: .entrate, note: "Stipendio", onCard: false)
+            ]
+        }
+        /// What the history adds to an account: income in, expenses out.
+        func historyEffect(onCard: Bool) -> Int64 {
+            history.filter { $0.onCard == onCard }.reduce(0) { $0 + ($1.kind == .income ? $1.cents : -$1.cents) }
+        }
+
+        // Initial balances are chosen so that, after ALL the sample movements (history included), the four accounts
+        // add up to € 12.480 and each one ends where it always did.
+        let main = makeAccount("Conto principale", .bank, balanceCents: 361_150 - historyEffect(onCard: false), shared: true)
+        let card = makeAccount("Carta", .card, balanceCents: 120_000 - historyEffect(onCard: true))
         let savings = makeAccount("Risparmi", .savings, balanceCents: 680_000)
         let cash = makeAccount("Contanti", .cash, balanceCents: 20_000)
 
@@ -138,6 +165,22 @@ enum PreviewData {
             movement.destinationAccount = row.destination
             movement.author = row.author
             movement.recurringRule = row.rule
+            movement.household = household
+        }
+
+        // The earlier months (no subcategory, so the restaurant figures of the last week stay as they are).
+        let startOfThisMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? now
+        for row in history {
+            let month = calendar.date(byAdding: .month, value: -row.monthsAgo, to: startOfThisMonth) ?? startOfThisMonth
+            let daysInMonth = calendar.range(of: .day, in: .month, for: month)?.count ?? 28
+            let movement = Movement(context: context)
+            movement.date = calendar.date(byAdding: .day, value: min(row.day, daysInMonth) - 1, to: month)
+            movement.kind = row.kind
+            movement.amountCents = row.cents
+            movement.category = row.category
+            movement.note = row.note
+            movement.account = row.onCard ? card : main
+            movement.author = gian
             movement.household = household
         }
 

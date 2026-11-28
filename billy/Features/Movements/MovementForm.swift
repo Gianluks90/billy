@@ -67,9 +67,12 @@ struct MovementForm: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    // On iPhone the segmented control already fills the row, so its label is hidden. On Mac it only
+                    // takes the room it needs (no `frame` makes it wider, tried): with the label visible ("Tipo" on
+                    // the left, the control against the right edge) the row is balanced, like the other rows.
+                    #if !os(macOS)
                     .labelsHidden()
-                    // On Mac a segmented control only takes the room it needs: make it fill the row.
-                    .frame(maxWidth: .infinity)
+                    #endif
                 }
 
                 Section {
@@ -78,6 +81,8 @@ struct MovementForm: View {
                             TextField("0,00", text: $draft.amountText)
                                 .focused($amountFocused)
                                 .multilineTextAlignment(.trailing)
+                                // On Mac the field does not stretch: pin it against the currency symbol.
+                                .frame(maxWidth: .infinity, alignment: .trailing)
                                 .monospacedDigit()
                                 #if os(iOS)
                                 .keyboardType(.decimalPad)
