@@ -1,0 +1,124 @@
+//
+//  HomeContent.swift
+//  billy
+//
+
+import SwiftUI
+
+/// The Home layout: header, living sentence, then the blocks.
+/// One column on iPhone; on iPad and Mac the blocks flow into an adaptive grid with a ~700 pt maximum width.
+///
+/// The texts here are the "friendly" tone written by hand. TODO(step 8): they come from `BillyVoice`.
+struct HomeContent: View {
+    let snapshot: HomeSnapshot
+
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HomeHeader(people: snapshot.people)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide))
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.muted)
+                    LivingSentence(sentence)
+                }
+
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 320), spacing: Metrics.blockSpacing, alignment: .top)],
+                    alignment: .center,
+                    spacing: Metrics.blockSpacing
+                ) {
+                    if let nudge = snapshot.nudge {
+                        NudgeCard(
+                            message: "\(nudge.subject): \(nudge.amount.formattedCompact(locale: locale)) questa settimana, il doppio del solito. Non starai esagerando?",
+                            primaryTitle: "Tienilo d'occhio",
+                            secondaryTitle: "Sto bene così",
+                            primaryAction: {}, // TODO(step 8): create the exaggeration rule
+                            secondaryAction: {} // TODO(step 8): snooze until the next period
+                        )
+                    }
+
+                    HomeStats(total: snapshot.total, accountCount: snapshot.accountCount, nextDue: snapshot.nextDue)
+
+                    if let goal = snapshot.goal {
+                        GoalProgressBlock(
+                            title: goal.name,
+                            saved: goal.saved,
+                            target: goal.target,
+                            message: "Ci sei quasi, \(snapshot.userName): \(goal.percent)%"
+                        )
+                    }
+                }
+            }
+            .padding(Metrics.screenPadding)
+            .frame(maxWidth: Metrics.maxContentWidth)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// One localizable string with the figures between `**`, so translators can reorder the words.
+    private var sentence: String {
+        let spend = snapshot.spendToday.formattedCompact(locale: locale)
+        let left = snapshot.leftThisMonth.formattedCompact(locale: locale)
+        if snapshot.userName.isEmpty {
+            return String(localized: "Tutto a posto. Oggi puoi spendere fino a **\(spend)** e a fine mese ti restano **\(left)**.", comment: "Home sentence. The two bold figures are today's budget and what is left at the end of the month.")
+        }
+        return String(localized: "Tutto a posto, \(snapshot.userName). Oggi puoi spendere fino a **\(spend)** e a fine mese ti restano **\(left)**.", comment: "Home sentence. First is the user's name, then today's budget and what is left at the end of the month (the two figures between ** are highlighted).")
+    }
+}
+
+/// Wordmark on the left, the people of the household on the right.
+private struct HomeHeader: View {
+    let people: [HomeSnapshot.PersonBadge]
+
+    var body: some View {
+        HStack {
+            Wordmark()
+
+            Spacer()
+
+            // Overlapping avatars, each with a ring in the background color to separate them.
+            HStack(spacing: -10) {
+                ForEach(people) { person in
+                    AuthorBadge(initial: person.initial, colorHex: person.colorHex)
+                        .overlay(Circle().strokeBorder(Palette.bg, lineWidth: 3))
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: people.map(\.name).formatted()))
+        }
+    }
+}
+
+/// "Totale" and "In arrivo" side by side; stacked at accessibility text sizes.
+private struct HomeStats: View {
+    let total: Money
+    let accountCount: Int
+    let nextDue: HomeSnapshot.NextDue?
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: Metrics.blockSpacing))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Metrics.blockSpacing))
+
+        layout {
+            StatBlock(label: "Totale", value: total, caption: "su \(accountCount) conti")
+            if let nextDue {
+                StatBlock(label: "In arrivo", value: nextDue.amount, caption: caption(for: nextDue), fill: .soft)
+            }
+        }
+    }
+
+    private func caption(for nextDue: HomeSnapshot.NextDue) -> LocalizedStringKey {
+        switch nextDue.daysUntil {
+        case 0: "\(nextDue.name), oggi"
+        case 1: "\(nextDue.name), domani"
+        default: "\(nextDue.name), tra \(nextDue.daysUntil) giorni"
+        }
+    }
+}

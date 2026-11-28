@@ -13,6 +13,7 @@ Le tavole "v2 · Home leggera" e "v2 · Billy ti chiede delle esagerazioni" sono
 - Gian usa GitHub Desktop: non fare commit né push, lascia le modifiche nella working tree e riassumi cosa è cambiato.
 - Cambi piccoli e verificabili: a ogni passo il progetto deve compilare e avere una preview funzionante.
 - SwiftUI pulito per primo: componenti custom solo dove la tabella dei componenti qui sotto dice "custom".
+- Il Mac di sviluppo ha 8 GB di RAM e il disco quasi pieno: simulatore + preview + debugger insieme mandano lo swap al limite e tutto va in timeout (lldb "timed out searching for Xcode SDK", preview che non si renderizzano). Preferire il dispositivo fisico "ProMax di Gian" per run e test, lanciare senza debugger se non serve, tenere acceso al massimo un simulatore (spegnerlo con `xcrun simctl shutdown`) e non ritentare in loop un rendering di preview andato in timeout.
 - Nessuna dipendenza di terze parti salvo necessità motivata. Niente analytics, niente backend: i dati vivono solo nell'iCloud dell'utente.
 
 ## Piattaforme e stack
@@ -23,7 +24,7 @@ Le tavole "v2 · Home leggera" e "v2 · Billy ti chiede delle esagerazioni" sono
 - Due store nello stesso container: uno `private` e uno con `databaseScope = .shared`. Riferimento: esempio Apple "Sharing Core Data objects between iCloud users".
 - Grafici: Swift Charts. Notifiche: notifiche locali (`UserNotifications`) per scadenze ed esagerazioni. Più avanti: WidgetKit, App Intents (inserimento rapido, Shortcuts, Siri).
 - Stato: Observation (`@Observable`). Soldi sempre come `Int64` in centesimi più codice valuta, mai `Double`.
-- Lingua: italiano per primo, con String Catalog (`Localizable.xcstrings`) pronto per l'inglese.
+- Lingua: italiano per primo, con String Catalog (`Localizable.xcstrings`) pronto per l'inglese. Il catalog non esiste ancora: nel frattempo l'app forza il locale `it_IT` (`AppLocale`, in `billyApp` e nelle preview) perché date e numeri non si mischino con i testi italiani. Da togliere quando arriva l'inglese.
 - Target OS: ultima major release e la precedente (da confermare quando creiamo il progetto). Bundle id provvisorio: `com.<team>.billy`.
 
 ## Funzioni
@@ -45,9 +46,11 @@ Entità principali. Gli importi sono `Int64` (centesimi).
 - `Household` (radice condivisa): nome. Tutto ciò che è condiviso sta in questo grafo.
 - `Person`: nome, iniziale, colore, identificativo CloudKit (`userRecordID`) se collegata.
 - `Account`: nome, tipo (card, bank, savings, cash), valuta, saldo iniziale, `isSavings` (esclusi dal "liquido"), `isShared`.
-- `Transaction`: importo, data, tipo (expense, income, transfer), nota, `categoryCode` (stringa), `subcategory` (opzionale), account di origine e di destinazione (per i trasferimenti), autore (`Person`), regola ricorrente di origine (opzionale).
-- `Subcategory`: nome, `parentCategoryCode`, icona opzionale. Create dall'utente.
-- `RecurringRule`: frequenza, intervallo, giorno, prossima scadenza, data di fine, importo, account, categoria.
+- `Movement` (movimento; nome scelto al posto di `Transaction` per non scontrarsi con `SwiftUI.Transaction`): importo, data, tipo (expense, income, transfer), nota, `categoryCode` (stringa), `subcategory` (opzionale), account di origine e di destinazione (per i trasferimenti), autore (`Person`), regola ricorrente di origine (opzionale).
+  - **Importi sempre positivi nel database**: il segno viene dal tipo. `Movement.signedAmount` dà il valore con segno (expense negativo, income positivo, transfer zero, cioè neutro). Somme e segni mostrati partono da lì, mai da `amountCents` grezzo.
+- `Subcategory`: nome, `parentCategoryCode`, `iconName` (SF Symbol, opzionale). Create dall'utente.
+- `RecurringRule`: nome (es. "Affitto"), tipo (`kind`: expense o income, per distinguere affitto da stipendio), frequenza, intervallo, giorno del mese, prossima scadenza, data di fine, importo (positivo, come i movimenti), account, categoria.
+- I valori enum (tipo di conto, tipo di movimento, frequenza, stato, periodo) sono salvati come stringhe (`kindRaw`, `frequencyRaw`, ...) con enum Swift e accessor tipizzati in `ManagedObject+Typed.swift`: aggiungere un caso non richiede migrazioni.
 - `Goal`: nome, importo obiettivo, accantonato, scadenza opzionale.
 - `WishlistItem`: nome, prezzo, priorità, stato.
 - `ExaggerationRule`: categoria/sottocategoria, soglia, periodo (week, month), attiva, `snoozedUntil`.
@@ -60,7 +63,19 @@ Vincoli CloudKit da rispettare dal primo giorno:
 - niente vincoli di unicità; niente regola di eliminazione "Deny";
 - le relazioni non possono attraversare share o zone diverse: ogni share (Household) deve essere un grafo autonomo. Per questo categorie fisse come stringa e sottocategorie condivise dentro l'Household.
 
+Comportamenti decisi al passo 3 (conti e movimenti):
+- **Dove stanno i conti**: non c'è un tab dedicato. Si gestiscono (aggiungi, modifica, elimina) da un foglio aperto dal tab Movimenti ("Conti"); il tab Movimenti ha anche il filtro per conto (`Picker` nativo) e la vista "Tutti i conti".
+- **Riconciliare**: nel form di un conto esistente il campo è il saldo ATTUALE. Se lo si corregge, i movimenti restano com'erano e viene spostato il saldo iniziale, così tutto continua a tornare (`AccountDraft.apply`).
+- **Eliminare un conto**: cancella anche i suoi movimenti (cascade). I trasferimenti arrivati su quel conto restano, senza conto di destinazione. L'app lo dice prima di confermare.
+- **Valuta**: per ora un solo valore per tutti i conti (quella del primo conto, euro all'inizio), senza selettore nell'interfaccia. I trasferimenti sono ammessi solo tra conti con la stessa valuta; il totale della Home somma solo i conti della valuta base. Multi-valuta: da progettare.
+- **Importi digitati**: `Money(input:)` legge "12,50", "1.250,50", ecc. in centesimi esatti (mai `Double`), rifiuta segni, lettere e più di 2 decimali. Il tastierino numerico dell'iPhone (`.decimalPad`) non ha il meno: per i saldi negativi il form dei conti ha l'interruttore «Saldo in rosso».
+- **Form a bozza**: `AccountDraft` e `MovementDraft` sono valori puri che validano e scrivono sull'oggetto Core Data solo al salvataggio; annullare non lascia tracce (nemmeno una sottocategoria nuova).
+- **Primo avvio**: la Home chiede il nome e crea `Household` + `Person` (`HouseholdSetup`). Rischio noto: se due dispositivi fanno il primo avvio prima di sincronizzarsi nascono due `Household`. Fare il primo avvio su un solo dispositivo e aspettare la sincronizzazione; l'unione dei duplicati è da fare al passo 6.
+- **Chi sono io**: finché non c'è il CloudKit user record (passo 6), "la persona corrente" è la prima per nome (`Household.currentPerson`).
+
 ## Logica chiave (Swift puro, con test unitari)
+
+Test: target `billyTests` (Swift Testing) con l'app `billy` come host (`TEST_HOST`, `BUNDLE_LOADER = $(TEST_HOST)` e dipendenza dal target `billy`; non puntare a mano al `.debug.dylib`). Lo scheme `billy` esegue già i test. I dati di esempio (`PreviewData`, solo DEBUG) stanno in uno store in memoria senza CloudKit; i test sul modello (`PersistenceModelTests`) fanno rispettare i vincoli CloudKit di sopra.
 
 - **Forecast**: funzione pura che, dati saldi, regole ricorrenti e media delle spese variabili per categoria (ultimi 3 mesi), produce il saldo giorno per giorno fino a N mesi. Deterministica e testata.
 - **Quanto posso spendere oggi** (frase della Home), da raffinare:
@@ -79,7 +94,7 @@ Principi: energico ma pulito, blocchi grossi in stile widget, poca roba per sche
 
 ### Token
 
-- **Colori semantici** (chiaro / scuro): `bg` #F5F2EC / #0F1117; `card` #FFFFFF / #181B25; `ink` #16151A / #F3F4F8; `muted` #5E5B66 / #A3A8B8; `line` #E6E1D8 / #2B3040. Barra flottante: `pillBg` #16151A / #F3F4F8, `pillFg` #FFFFFF / #0F1117.
+- **Colori semantici** (chiaro / scuro): `bg` #F5F2EC / #0F1117; `card` #FFFFFF / #181B25; `ink` #16151A / #F3F4F8; `muted` #5E5B66 / #A3A8B8; `line` #E6E1D8 / #2B3040. Niente barra flottante: il riferimento ne mostra una a pillola, ma NON va riprodotta (si usa la `TabView` nativa), quindi niente token `pillBg`/`pillFg`.
 - **Accento personalizzabile** (`accent`), scelto dall'utente tra preset: viola #4B2FF0 (default), arancio #FF6A2B, rosa #FF3D8B, lime #B6F03C. Deriva sempre `onAccent` calcolando il contrasto WCAG: bianco o #16151A, quello con il rapporto più alto. Mai testo accento su sfondo chiaro senza controllare il contrasto.
 - `soft` = accento al 20% (chiaro) / 26% (scuro) sopra lo sfondo, per blocchi secondari.
 - Importi: negativi in `ink`, positivi in verde (#0B7A43 chiaro; scegliere una variante leggibile per lo scuro). Mai solo il colore a distinguerli: serve anche il segno.
@@ -94,34 +109,43 @@ Per ognuno: scopo e approccio. "Nativo" = componente SwiftUI standard con stile;
 
 | Componente | Scopo | Approccio |
 |---|---|---|
-| `AppTheme` / `ThemeStore` | accento, aspetto (sistema/chiaro/scuro), tono di Billy | `@Observable` in `Environment` |
-| `Navigation` | tab su iPhone, barra laterale su iPad/Mac | Nativo: `TabView` con `.tabViewStyle(.sidebarAdaptable)`. La pillola flottante è rifinitura futura |
+| `ThemeStore` | accento, aspetto (sistema/chiaro/scuro), tono di Billy | `@Observable` in `Environment`, salvato in `UserDefaults`. Si applica una volta sulla root con `.themed(by:)`, che mette anche `.tint(accento)` e `.preferredColorScheme`, così tutti i controlli nativi seguono l'accento |
+| `Navigation` | tab su iPhone, barra laterale su iPad/Mac | Nativo, così com'è: `TabView` con `.tabViewStyle(.sidebarAdaptable)`. Nessuna barra o pillola custom, nemmeno in futuro |
 | `BlockCard` | contenitore "widget": padding, angoli, fondo `card`/`accent`/`soft` | Custom (`ViewModifier` o container) |
-| `LivingSentence` | frase della Home con cifre evidenziate (es. "€ 42") | Custom: layout a flusso, ripiego su `AttributedString` evidenziato |
+| `LivingSentence` | frase della Home con cifre evidenziate (es. "€ 42") | Custom: `FlowLayout` (un `Layout` che va a capo come un paragrafo) con chip in accento. Riceve UNA stringa localizzabile con le cifre tra `**`, così i traduttori possono riordinare le parole |
 | `StatBlock` | etichetta, valore grande, didascalia (Totale, In arrivo) | Custom sopra `BlockCard` |
 | `NudgeCard` | messaggio di Billy con due azioni (esagerazioni) | Custom sopra `BlockCard` + `Button` nativi |
 | `BillyBubble` | fumetto con avatar "b" nelle conversazioni di Billy | Custom |
-| `PillButtonStyle` | primario / secondario contornato / testuale | `ButtonStyle` custom |
-| `ChipGroup` | scelta soglia (€ 100/120/160 a settimana), periodo | Prima `Picker` nativo segmentato, chip custom se serve |
-| `GoalProgressBlock` | titolo, barra, didascalia | `ProgressView`/`Gauge` con stile |
+| Bottoni | primario / secondario | Nativi, nessuno stile custom: `.borderedProminent` e `.bordered` con `.buttonBorderShape(.capsule)`. Il tint è l'accento dal `ThemeStore` (messo sulla root). Su fondo accento (es. `NudgeCard`) il tint si inverte: `onAccent` |
+| Scelte (soglia, periodo) | es. € 100/120/160 a settimana, settimana/mese | `Picker` nativo (segmentato o menu), niente chip custom |
+| `GoalProgressBlock` | titolo, barra, didascalia | Nativo: `Gauge` con `.gaugeStyle(.linearCapacity)`, colorato dal tint |
 | `AmountText` | formatta centesimi + valuta + segno + colore | Custom piccolo, usato ovunque |
 | `CategoryIcon` | quadrato arrotondato con simbolo SF e tinta categoria | Custom piccolo |
 | `AuthorBadge` | cerchio con iniziale della persona, per "chi ha fatto cosa" | Custom piccolo |
-| `TransactionRow` | icona, titolo, conto · autore, importo | Nativo `List` + vista di riga |
+| `MovementRow` | icona, titolo, conto · autore, importo | Nativo `List` + vista di riga |
 | `AccountRow` | puntino colore, nome, tipo, saldo | Nativo `List` |
 | `MonthlyBarChart` | barre mensili, mese corrente in accento, linea tratteggiata della media | Nativo Swift Charts (`BarMark`, `RuleMark`) |
 | `TrendChart` | andamento della spesa/saldo con proiezione tratteggiata | Nativo Swift Charts (`LineMark`) |
 | `AffordVerdictCard` | voce desiderata, prezzo, verdetto, 3/6/12 mesi, curva | Custom sopra `BlockCard` + Swift Charts |
-| `QuickAddSheet` | inserimento rapido movimento | Nativo: sheet con `Form`; sul Mac finestra/popover |
+| `QuickAddSheet` (`MovementForm`) | inserimento rapido movimento, e modifica | Nativo: sheet con `Form`, importo già a fuoco all'apertura; ⌘N sul Mac. Si apre dal "+" del tab Movimenti |
+| `Wordmark` | logotipo "billy" con il puntino in accento | Custom piccolo |
 | Form e impostazioni | conti, categorie, ricorrenze, esagerazioni, tono | Nativo: `Form`, `Picker`, `Toggle`, `DatePicker` |
 
-Layout adattivo: la Home usa blocchi in colonna su iPhone e una griglia adattiva (`LazyVGrid`) su iPad/Mac, con larghezza massima del contenuto (circa 700 pt) su schermi grandi. Su iPad/Mac le liste (movimenti) usano `NavigationSplitView` con dettaglio a lato.
+Layout adattivo: la Home usa blocchi in colonna su iPhone e una griglia adattiva (`LazyVGrid`) su iPad/Mac, con larghezza massima del contenuto (circa 700 pt) su schermi grandi. Le liste con dettaglio (movimenti) usano un `NavigationStack` con la lista: su iPhone il tap fa il push del dettaglio; su iPad e Mac (larghezza regular, o nessuna size class su Mac) il dettaglio sta a lato nel pannello nativo `.inspector`. NON usare una `NavigationSplitView` dentro un tab: il tab sta già dentro la sidebar della `TabView` e su Mac le due split view si fondono, spostando il dettaglio a destra della larghezza della lista e gonfiando la sidebar dell'app (vedi gli screenshot del passo 3).
+
+Regole di layout per Mac/iPad, scoperte al passo 3:
+- Ogni schermata, colonna o segnaposto prende lo sfondo con `.screenBackground()`: la vista occupa prima TUTTO lo spazio e poi riceve `Palette.bg`. Un `.background(Palette.bg)` diretto su un `ContentUnavailableView` (che si stringe al contenuto) colora solo una striscia e lascia il grigio di sistema intorno, cioè il "doppio sfondo".
+- Il pannello laterale del dettaglio ha larghezza esplicita (`inspectorColumnWidth`) e le sue azioni (Modifica, Elimina) sono pulsanti nel contenuto, non nella toolbar: la stessa vista viene mostrata sia in push sia nel pannello. Su Mac il ruolo `destructive` non colora di rosso da solo: `.foregroundStyle(.red)`.
+- Nelle righe l'importo non si tronca mai (`fixedSize` + `layoutPriority`): cedono titolo e sottotitolo.
+- Non applicare `navigationSplitViewColumnWidth` a una vista dentro un tab: può finire sulla sidebar dell'app.
 
 ### Accessibilità
 
 - Contrasto minimo 4,5:1 per il testo, 3:1 per elementi grafici; un colore non è mai l'unica informazione.
 - Dynamic Type su tutto, bersagli di tocco almeno 44 pt, etichette VoiceOver sui pulsanti con sola icona.
 - I grafici hanno `accessibilityLabel` e descrizione riassuntiva (Swift Charts supporta i grafici audio).
+- Verificato nei test (`PaletteContrastTests`, `RGBContrastTests`): `onAccent` ≥ 4,5:1 su tutti e 4 gli accenti; testo secondario su card, soft e accento ≥ 4,5:1 in chiaro e scuro; verde degli importi ≥ 4,5:1 su card.
+- Punti noti da ricontrollare: con l'accento lime (#B6F03C) la barra di avanzamento e il puntino del wordmark su sfondo chiaro sono sotto 3:1 (informazione sempre accompagnata dal testo "62%", quindi non solo colore); un `.borderedProminent` fuori da un fondo accento ha l'etichetta bianca di default, che su lime/arancio/rosa non basta: se ne serve uno, impostare l'etichetta a `onAccent`.
 
 ## Toni di Billy
 
@@ -153,7 +177,7 @@ Billy/
   DesignSystem/
     Tokens/            colori, tipografia, forme, CategoryStyle
     Components/        i componenti della tabella
-  Features/            Home, Transactions, Charts, Goals, Afford, Household, Settings
+  Features/            Home, Movements, Accounts, Charts, Goals, Afford, Household, Settings
   Resources/           Localizable.xcstrings, Assets
 BillyTests/            forecast, esagerazioni, formattazione soldi
 ```
@@ -175,7 +199,9 @@ BillyTests/            forecast, esagerazioni, formattazione soldi
 ## Decisioni aperte
 
 - SwiftData e CloudKit Sharing: ricontrollare allo start se è cambiato qualcosa.
-- Target OS minimo e bundle id definitivo.
+- Target OS minimo e bundle id definitivo. Oggi il deployment target è 27.2 (iOS, macOS, visionOS): servono simulatori con runtime 27.x (installato; i test passano su Mac e su iPhone 17). Da decidere se abbassare il target per supportare anche la major precedente.
 - Font personalizzati (Bricolage Grotesque / DM Sans) sì o no.
 - Collegamento bancario (open banking): fuori dalla v1.
 - Come si conclude un invito al conto comune quando l'altra persona non ha ancora l'app (messaggio d'invito, link, schermata di accoglienza).
+- Inserimento rapido dalla Home: oggi il "+" è solo nel tab Movimenti (niente barra o pillola custom). Valutare un'azione nella Home o un'App Intent (passo 9).
+- La cifra "quanto posso spendere oggi" della Home è ancora un segnaposto (€ 42 / € 516) anche con dati veri, finché non c'è il Forecast (passo 7).

@@ -11,7 +11,7 @@ import Testing
 @MainActor
 struct PersistenceModelTests {
     private let expectedEntities: Set<String> = [
-        "Household", "Person", "Account", "Transaction", "Subcategory",
+        "Household", "Person", "Account", "Movement", "Subcategory",
         "RecurringRule", "Goal", "WishlistItem", "ExaggerationRule"
     ]
 
@@ -64,12 +64,37 @@ struct PersistenceModelTests {
         let household = try #require(households.first)
         #expect(household.accounts?.count == 4)
         #expect(household.people?.count == 2)
-        #expect((household.transactions?.count ?? 0) > 0)
+        #expect((household.movements?.count ?? 0) > 0)
         #expect(household.goals?.count == 1)
         #expect(household.wishlistItems?.count == 2)
         #expect(household.exaggerationRules?.count == 1)
         #expect(household.recurringRules?.count == 3)
         #expect(household.subcategories?.count == 3)
+    }
+
+    @Test func signedAmountFollowsMovementKind() {
+        #expect(MovementKind.expense.sign == -1)
+        #expect(MovementKind.income.sign == 1)
+        #expect(MovementKind.transfer.sign == 0)
+
+        let context = PersistenceController.preview.viewContext
+        let account = Account(context: context)
+        account.currencyCode = "USD"
+        let movement = Movement(context: context)
+        movement.account = account
+        movement.amountCents = 2_500
+
+        movement.kind = .expense
+        #expect(movement.signedAmount == Money(cents: -2_500, currencyCode: "USD"))
+        movement.kind = .income
+        #expect(movement.signedAmount == Money(cents: 2_500, currencyCode: "USD"))
+        movement.kind = .transfer
+        #expect(movement.signedAmount.isZero)
+        // The stored amount is never touched.
+        #expect(movement.amountCents == 2_500)
+
+        context.delete(movement)
+        context.delete(account)
     }
 
     @Test func typedAccessorsRoundTrip() throws {

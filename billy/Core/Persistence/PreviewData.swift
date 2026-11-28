@@ -59,10 +59,11 @@ enum PreviewData {
             account.household = household
             return account
         }
-        let main = makeAccount("Conto principale", .bank, balanceCents: 185_000, shared: true)
-        let card = makeAccount("Carta", .card, balanceCents: 32_000)
-        let savings = makeAccount("Risparmi", .savings, balanceCents: 420_000)
-        let cash = makeAccount("Contanti", .cash, balanceCents: 6_500)
+        // Initial balances are chosen so that, after the sample movements below, the four accounts add up to € 12.480.
+        let main = makeAccount("Conto principale", .bank, balanceCents: 361_150, shared: true)
+        let card = makeAccount("Carta", .card, balanceCents: 120_000)
+        let savings = makeAccount("Risparmi", .savings, balanceCents: 680_000)
+        let cash = makeAccount("Contanti", .cash, balanceCents: 20_000)
 
         // Subcategories
         func makeSubcategory(_ name: String, _ parent: CategoryCode) -> Subcategory {
@@ -77,7 +78,7 @@ enum PreviewData {
         let fuel = makeSubcategory("Benzina", .trasporti)
 
         // Recurring rules
-        func makeRule(_ name: String, _ kind: TransactionKind, cents: Int64, _ category: CategoryCode,
+        func makeRule(_ name: String, _ kind: MovementKind, cents: Int64, _ category: CategoryCode,
                       day: Int16, dueInDays: Int, account: Account) -> RecurringRule {
             let rule = RecurringRule(context: context)
             rule.name = name
@@ -96,10 +97,10 @@ enum PreviewData {
         _ = makeRule("Netflix", .expense, cents: 1_299, .abbonamenti, day: 15, dueInDays: 12, account: card)
         let salary = makeRule("Stipendio", .income, cents: 190_000, .entrate, day: 27, dueInDays: 20, account: main)
 
-        // Transactions: (days ago, kind, cents, category, subcategory, note, account, author)
+        // Movements: (days ago, kind, cents, category, subcategory, note, account, author)
         struct Row {
             let daysAgo: Int
-            let kind: TransactionKind
+            let kind: MovementKind
             let cents: Int64
             let category: CategoryCode
             let subcategory: Subcategory?
@@ -113,6 +114,8 @@ enum PreviewData {
             Row(daysAgo: 1, kind: .expense, cents: 4_850, category: .cibo, subcategory: restaurant, note: "Pizzeria", account: card, author: gian),
             Row(daysAgo: 2, kind: .expense, cents: 6_320, category: .cibo, subcategory: groceries, note: "Spesa settimanale", account: main, author: marta),
             Row(daysAgo: 3, kind: .expense, cents: 5_000, category: .trasporti, subcategory: fuel, note: "Pieno", account: card, author: gian),
+            // The three restaurant movements of the last 7 days add up to € 186.
+            Row(daysAgo: 3, kind: .expense, cents: 9_850, category: .cibo, subcategory: restaurant, note: "Cena di compleanno", account: card, author: marta),
             Row(daysAgo: 4, kind: .expense, cents: 1_200, category: .svago, subcategory: nil, note: "Cinema", account: cash, author: marta),
             Row(daysAgo: 6, kind: .expense, cents: 3_900, category: .cibo, subcategory: restaurant, note: "Sushi", account: card, author: gian),
             Row(daysAgo: 9, kind: .expense, cents: 7_480, category: .shopping, subcategory: nil, note: "Scarpe", account: card, author: marta),
@@ -123,25 +126,25 @@ enum PreviewData {
             Row(daysAgo: 5, kind: .transfer, cents: 20_000, category: .altro, subcategory: nil, note: "Risparmio del mese", account: main, author: gian, destination: savings)
         ]
         for row in rows {
-            let transaction = Transaction(context: context)
-            transaction.date = daysAgo(row.daysAgo)
-            transaction.kind = row.kind
-            transaction.amountCents = row.cents
-            transaction.category = row.category
-            transaction.subcategory = row.subcategory
-            transaction.note = row.note
-            transaction.account = row.account
-            transaction.destinationAccount = row.destination
-            transaction.author = row.author
-            transaction.recurringRule = row.rule
-            transaction.household = household
+            let movement = Movement(context: context)
+            movement.date = daysAgo(row.daysAgo)
+            movement.kind = row.kind
+            movement.amountCents = row.cents
+            movement.category = row.category
+            movement.subcategory = row.subcategory
+            movement.note = row.note
+            movement.account = row.account
+            movement.destinationAccount = row.destination
+            movement.author = row.author
+            movement.recurringRule = row.rule
+            movement.household = household
         }
 
         // Goal
         let goal = Goal(context: context)
         goal.name = "Vacanza"
-        goal.targetCents = 150_000
-        goal.savedCents = 93_000
+        goal.targetCents = 300_000
+        goal.savedCents = 186_000
         goal.deadline = daysFromNow(150)
         goal.household = household
 

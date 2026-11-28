@@ -95,13 +95,16 @@
       "id": "1991654930BAF2A5003C84AA",
       "product": "Products/billyTests.xctest",
       "product-type": "bundle.unit-test",
+      "dependencies": [
+        "billy",
+      ],
       "build-phases": [
         "compile-sources",
         "frameworks",
         "resources",
       ],
       "build-settings": {
-        "BUNDLE_LOADER": "$(BUILT_PRODUCTS_DIR)/billy.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/billy.debug.dylib",
+        "BUNDLE_LOADER": "$(TEST_HOST)",
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
         "GENERATE_INFOPLIST_FILE": "YES",

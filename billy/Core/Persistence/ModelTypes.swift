@@ -23,16 +23,44 @@ nonisolated enum CategoryCode: String, CaseIterable, Sendable {
 
     /// Essential categories: Billy never lectures about them.
     var isEssential: Bool { self == .casa || self == .salute }
+
+    /// Categories a movement of this kind can have: expenses use every category except `entrate`,
+    /// income uses only `entrate`, and transfers have no category.
+    static func categories(for kind: MovementKind) -> [CategoryCode] {
+        switch kind {
+        case .expense: allCases.filter { $0 != .entrate }
+        case .income: [.entrate]
+        case .transfer: []
+        }
+    }
+
+    /// The category a new movement of this kind starts with.
+    static func defaultCategory(for kind: MovementKind) -> CategoryCode {
+        switch kind {
+        case .expense: .cibo
+        case .income: .entrate
+        case .transfer: .altro
+        }
+    }
 }
 
 nonisolated enum AccountKind: String, CaseIterable, Sendable {
     case card, bank, savings, cash
 }
 
-nonisolated enum TransactionKind: String, CaseIterable, Sendable {
+nonisolated enum MovementKind: String, CaseIterable, Sendable {
     case expense, income
     /// Money moved between two accounts: not counted as spending.
     case transfer
+
+    /// Effect on the overall balance: spending lowers it, income raises it, transfers are neutral.
+    var sign: Int64 {
+        switch self {
+        case .expense: -1
+        case .income: 1
+        case .transfer: 0
+        }
+    }
 }
 
 nonisolated enum RecurrenceFrequency: String, CaseIterable, Sendable {
