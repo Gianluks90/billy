@@ -25,6 +25,9 @@ struct MovementsView: View {
     @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Account.name, ascending: true)])
     private var accounts: FetchedResults<Account>
 
+    @FetchRequest(sortDescriptors: [])
+    private var recurringRules: FetchedResults<RecurringRule>
+
     @Environment(\.managedObjectContext) private var context
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -32,12 +35,14 @@ struct MovementsView: View {
         case newMovement
         case editMovement(Movement)
         case accounts
+        case recurrences
 
         var id: String {
             switch self {
             case .newMovement: "new"
             case .editMovement(let movement): movement.objectID.uriRepresentation().absoluteString
             case .accounts: "accounts"
+            case .recurrences: "recurrences"
             }
         }
     }
@@ -77,6 +82,8 @@ struct MovementsView: View {
                     MovementForm(household: household, editing: movement, onSaved: { savedCount += 1 })
                 case .accounts:
                     AccountsView(household: household, onChanged: { savedCount += 1 })
+                case .recurrences:
+                    RecurrencesView(household: household, onChanged: { savedCount += 1 })
                 }
             }
         }
@@ -115,26 +122,50 @@ struct MovementsView: View {
                     .buttonBorderShape(.capsule)
             }
             .screenBackground()
-        } else if filteredMovements.isEmpty {
-            ContentUnavailableView {
-                Label("Nessun movimento", systemImage: "list.bullet")
-            } description: {
-                Text(emptyDescription)
-            } actions: {
-                Button("Aggiungi un movimento") { sheet = .newMovement }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-            }
-            .screenBackground()
-            .toolbar { toolbar }
         } else {
             list
                 .toolbar { toolbar }
         }
     }
 
+    /// The list is always there once there is an account, even with no movements: the entries to accounts and
+    /// recurring payments at the top must stay reachable.
     private var list: some View {
         List(selection: $selection) {
+            Section {
+                ManageRow(
+                    symbolName: AccountKind.bank.symbolName,
+                    tint: AccountKind.bank.tintRGB,
+                    title: "Conti",
+                    subtitle: accountsSubtitle,
+                    badge: 0
+                ) { sheet = .accounts }
+                ManageRow(
+                    symbolName: "repeat",
+                    tint: CategoryCode.abbonamenti.tintRGB,
+                    title: "Ricorrenze",
+                    subtitle: recurrencesSubtitle,
+                    badge: dueRecurrenceCount
+                ) { sheet = .recurrences }
+            }
+            .listRowBackground(Palette.card)
+
+            if filteredMovements.isEmpty {
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Nessun movimento", systemImage: "list.bullet")
+                            .font(.headline)
+                        Text(emptyDescription)
+                            .foregroundStyle(Palette.muted)
+                        Button("Aggiungi un movimento") { sheet = .newMovement }
+                            .buttonStyle(.borderedProminent)
+                            .buttonBorderShape(.capsule)
+                    }
+                    .padding(.vertical, 8)
+                }
+                .listRowBackground(Palette.card)
+            }
+
             ForEach(daySections) { section in
                 Section {
                     ForEach(section.movements) { movement in
@@ -172,17 +203,22 @@ struct MovementsView: View {
             Button("Nuovo movimento", systemImage: "plus") { sheet = .newMovement }
                 .keyboardShortcut("n", modifiers: .command)
         }
-        ToolbarItem(placement: .secondaryAction) {
-            Button("Conti", systemImage: "creditcard") { sheet = .accounts }
-        }
-        ToolbarItem(placement: .secondaryAction) {
-            Picker("Conto", selection: $accountFilter) {
-                Text("Tutti i conti").tag(Account?.none)
-                ForEach(accounts) { account in
-                    Text(verbatim: account.name ?? "").tag(Optional(account))
+        // A filter, not a way into the accounts (that is the "Conti" row): the icon is filled while it is active.
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                Picker("Mostra i movimenti di", selection: $accountFilter) {
+                    Text("Tutti i conti").tag(Account?.none)
+                    ForEach(accounts) { account in
+                        Text(verbatim: account.name ?? "").tag(Optional(account))
+                    }
                 }
+                .pickerStyle(.inline)
+            } label: {
+                Label(
+                    "Filtra per conto",
+                    systemImage: accountFilter == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
+                )
             }
-            .pickerStyle(.menu)
         }
     }
 
@@ -207,6 +243,26 @@ struct MovementsView: View {
     // Typed as LocalizedStringKey so the literals are translatable (a ternary of literals would become a plain String).
     private var emptyDescription: LocalizedStringKey {
         accountFilter == nil ? "Scrivi la prima spesa o la prima entrata." : "Questo conto non ha ancora movimenti."
+    }
+
+    private var accountsSubtitle: LocalizedStringResource {
+        switch accounts.count {
+        case 1: "1 conto"
+        case let count: "\(count) conti"
+        }
+    }
+
+    private var recurrencesSubtitle: LocalizedStringResource {
+        switch recurringRules.count {
+        case 0: "Affitto, abbonamenti, rate: aggiungi la prima"
+        case 1: "1 ricorrenza"
+        case let count: "\(count) ricorrenze"
+        }
+    }
+
+    /// Recurring payments waiting for the user's answer (due today or late).
+    private var dueRecurrenceCount: Int {
+        recurringRules.filter { $0.isDue() }.count
     }
 
     private struct DaySection: Identifiable {
@@ -241,6 +297,56 @@ struct MovementsView: View {
         } catch {
             problem = error.localizedDescription
         }
+    }
+}
+
+/// An entry at the top of the list to a management screen (accounts, recurring payments). A number in the
+/// accent color means "something is waiting for you" (payments due, to be written down).
+private struct ManageRow: View {
+    let symbolName: String
+    let tint: RGB
+    let title: LocalizedStringResource
+    let subtitle: LocalizedStringResource
+    let badge: Int
+    let action: () -> Void
+
+    @Environment(ThemeStore.self) private var theme
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                CategoryIcon(symbolName: symbolName, tint: tint, label: title)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.body)
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 8)
+
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(.subheadline.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.onAccentColor)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 2)
+                        .background(theme.accentColor, in: .capsule)
+                        .accessibilityLabel(Text("\(badge) da registrare"))
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

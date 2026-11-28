@@ -49,7 +49,7 @@ Entità principali. Gli importi sono `Int64` (centesimi).
 - `Movement` (movimento; nome scelto al posto di `Transaction` per non scontrarsi con `SwiftUI.Transaction`): importo, data, tipo (expense, income, transfer), nota, `categoryCode` (stringa), `subcategory` (opzionale), account di origine e di destinazione (per i trasferimenti), autore (`Person`), regola ricorrente di origine (opzionale).
   - **Importi sempre positivi nel database**: il segno viene dal tipo. `Movement.signedAmount` dà il valore con segno (expense negativo, income positivo, transfer zero, cioè neutro). Somme e segni mostrati partono da lì, mai da `amountCents` grezzo.
 - `Subcategory`: nome, `parentCategoryCode`, `iconName` (SF Symbol, opzionale). Create dall'utente.
-- `RecurringRule`: nome (es. "Affitto"), tipo (`kind`: expense o income, per distinguere affitto da stipendio), frequenza, intervallo, giorno del mese, prossima scadenza, data di fine, importo (positivo, come i movimenti), account, categoria.
+- `RecurringRule`: nome (es. "Affitto"), tipo (`kind`: expense o income, per distinguere affitto da stipendio), frequenza, intervallo, giorno del mese, prossima scadenza, data di fine, importo (positivo, come i movimenti), account, categoria, sottocategoria (opzionale, la ereditano i movimenti registrati), `autoBook` (registrazione automatica, sì/no). Aggiungere una relazione opzionale al modello è una migrazione leggera automatica, ma va provata su un dispositivo con dati veri.
 - I valori enum (tipo di conto, tipo di movimento, frequenza, stato, periodo) sono salvati come stringhe (`kindRaw`, `frequencyRaw`, ...) con enum Swift e accessor tipizzati in `ManagedObject+Typed.swift`: aggiungere un caso non richiede migrazioni.
 - `Goal`: nome, importo obiettivo, accantonato, scadenza opzionale.
 - `WishlistItem`: nome, prezzo, priorità, stato.
@@ -64,7 +64,7 @@ Vincoli CloudKit da rispettare dal primo giorno:
 - le relazioni non possono attraversare share o zone diverse: ogni share (Household) deve essere un grafo autonomo. Per questo categorie fisse come stringa e sottocategorie condivise dentro l'Household.
 
 Comportamenti decisi al passo 3 (conti e movimenti):
-- **Dove stanno i conti**: non c'è un tab dedicato. Si gestiscono (aggiungi, modifica, elimina) da un foglio aperto dal tab Movimenti ("Conti"); il tab Movimenti ha anche il filtro per conto (`Picker` nativo) e la vista "Tutti i conti".
+- **Dove stanno i conti**: non c'è un tab dedicato. Si gestiscono (aggiungi, modifica, elimina) da un foglio che si apre dalla riga "Conti" in cima alla lista del tab Movimenti; lo stesso tab ha il filtro per conto (un menu con l'icona filtro, piena quando è attivo, in barra accanto al "+"; NON è un secondo ingresso ai conti) e la vista "Tutti i conti".
 - **Riconciliare**: nel form di un conto esistente il campo è il saldo ATTUALE. Se lo si corregge, i movimenti restano com'erano e viene spostato il saldo iniziale, così tutto continua a tornare (`AccountDraft.apply`).
 - **Eliminare un conto**: cancella anche i suoi movimenti (cascade). I trasferimenti arrivati su quel conto restano, senza conto di destinazione. L'app lo dice prima di confermare.
 - **Valuta**: per ora un solo valore per tutti i conti (quella del primo conto, euro all'inizio), senza selettore nell'interfaccia. I trasferimenti sono ammessi solo tra conti con la stessa valuta; il totale della Home somma solo i conti della valuta base. Multi-valuta: da progettare.
@@ -72,6 +72,21 @@ Comportamenti decisi al passo 3 (conti e movimenti):
 - **Form a bozza**: `AccountDraft` e `MovementDraft` sono valori puri che validano e scrivono sull'oggetto Core Data solo al salvataggio; annullare non lascia tracce (nemmeno una sottocategoria nuova).
 - **Primo avvio**: la Home chiede il nome e crea `Household` + `Person` (`HouseholdSetup`). Rischio noto: se due dispositivi fanno il primo avvio prima di sincronizzarsi nascono due `Household`. Fare il primo avvio su un solo dispositivo e aspettare la sincronizzazione; l'unione dei duplicati è da fare al passo 6.
 - **Chi sono io**: finché non c'è il CloudKit user record (passo 6), "la persona corrente" è la prima per nome (`Household.currentPerson`).
+
+Comportamenti decisi al passo 4 (ricorrenze e promemoria):
+- **Dove stanno**: foglio "Ricorrenze" aperto dalla riga "Ricorrenze" in cima alla lista del tab Movimenti, subito sotto "Conti" (con quante ce ne sono e, in un pallino in accento, quante sono da registrare). La lista resta visibile anche senza movimenti, così le due righe sono sempre raggiungibili. **Non esiste un form separato**: una ricorrenza è un movimento che si ripete. Si crea dal "+" del tab Movimenti (stesso `MovementForm`) con la sezione "Ripetizione" (Mai / Settimanale / Mensile / Annuale, intervallo, data di fine) e si modifica con lo stesso form dalla lista Ricorrenze. Con data di oggi o passata il primo pagamento viene registrato subito e la ricorrenza passa alla scadenza dopo; con data futura è solo programmata (`MovementDraft.commit`). I trasferimenti non si ripetono; un movimento già esistente non diventa una ricorrenza. Elenco in tre sezioni: "Da registrare" (scadute o in scadenza oggi), "In arrivo", "Concluse".
+- **Registrazione: scelta ESPLICITA per ogni ricorrenza** (casella "Registra in automatico alla scadenza" nel form, con sotto la spiegazione di cosa succede; `RecurringRule.autoBook`). Il perché: il saldo conta solo i movimenti scritti, quindi una ricorrenza non registrata fa sembrare sbagliato il valore in Home.
+  - **Automatica** (proposta accesa per le nuove ricorrenze): alla scadenza Billy scrive il `Movement` da solo (datato alla scadenza, con `recurringRule` collegata) e porta la regola alla scadenza dopo. Lo fa quando l'app si apre, torna in primo piano o arrivano dati da iCloud (`ReminderCoordinator.bookDuePayments`), anche per i giri persi mentre era chiusa, ciascuno con la sua data (massimo 120 per regola). Se poi il pagamento non avviene, si elimina il movimento (o si salta).
+  - **Manuale**: alla scadenza ti avvisa e aspetta **Registra** (crea il movimento e avanza) oppure **Salta** (solo avanza); se è in ritardo di più giri si ripete. Le ricorrenze create prima di questa scelta restano manuali (default del modello: no).
+  - Un pagamento che ha già un movimento alla sua data non si scrive due volte (`hasMovement`): regge due dispositivi che aprono l'app a distanza di tempo. Rischio residuo: due dispositivi che aprono nello stesso istante, prima di sincronizzarsi, possono creare due movimenti uguali. TODO(passo 6): un identificatore stabile sui movimenti per rimuovere i doppioni, insieme all'unione delle `Household` duplicate.
+- **Date** (`RecurrenceSchedule`, logica pura): il giorno del mese è un'àncora separata dalla scadenza corrente, quindi il 31 diventa 28/29 a febbraio e poi torna 31 (non scivola al 28). Settimana = +7 giorni di calendario (regge il cambio ora legale), tutte le scadenze sono a inizio giornata.
+- **Fine**: se la scadenza successiva supererebbe la data di fine, `nextDueDate` diventa nil e la regola è "Conclusa". Modificandola si può riaprire. Eliminare una regola non tocca i movimenti già registrati.
+- **Promemoria = notifiche locali** (`UserNotifications`, niente server). Preferenze PERSONALI in `UserDefaults` (non nel grafo condiviso): acceso/spento e quanti giorni prima (0, 1, 2, 3 o 7; default 3), sempre alle 9:00. Solo per le spese, non per le entrate.
+- **Come si pianificano** (`ReminderPlanner`, pura): ogni volta si rifà tutto da zero. Fino a 3 scadenze per regola entro 120 giorni, al massimo 50 in totale (il sistema ne tiene 64). Gli identificatori iniziano con `billy.reminder.`, così si tolgono solo i nostri. `ReminderCoordinator` ripianifica quando cambiano i dati (anche da iCloud) o le preferenze, con un secondo di attesa, e quando l'app torna in primo piano.
+- **Permesso**: si chiede la prima volta che si salva una spesa ricorrente (o si riaccendono i promemoria), non all'avvio. Se è negato, il foglio lo dice e rimanda alle impostazioni di sistema.
+- **Test**: `NotificationScheduling` astrae il centro notifiche, quindi i test usano uno finto e non toccano mai le notifiche vere.
+- **Testi**: per ora solo il tono amichevole scritto a mano ("Psst, Affitto (€ 780) arriva tra 3 giorni."), da spostare in `BillyVoice` al passo 8. Il nome è quello digitato dall'utente, quindi non si può mettere l'articolo davanti.
+- **Home**: il blocco soft mostra la prossima spesa ricorrente come "In arrivo", e come **"Da registrare"** quando è di oggi o in ritardo ("Affitto, in ritardo di 2 giorni"): una ricorrenza manuale scaduta non deve mai sparire. Un tap apre il foglio Ricorrenze (stessa schermata della riga nel tab Movimenti), dove si registra o si salta.
 
 ## Logica chiave (Swift puro, con test unitari)
 
@@ -127,7 +142,7 @@ Per ognuno: scopo e approccio. "Nativo" = componente SwiftUI standard con stile;
 | `MonthlyBarChart` | barre mensili, mese corrente in accento, linea tratteggiata della media | Nativo Swift Charts (`BarMark`, `RuleMark`) |
 | `TrendChart` | andamento della spesa/saldo con proiezione tratteggiata | Nativo Swift Charts (`LineMark`) |
 | `AffordVerdictCard` | voce desiderata, prezzo, verdetto, 3/6/12 mesi, curva | Custom sopra `BlockCard` + Swift Charts |
-| `QuickAddSheet` (`MovementForm`) | inserimento rapido movimento, e modifica | Nativo: sheet con `Form`, importo già a fuoco all'apertura; ⌘N sul Mac. Si apre dal "+" del tab Movimenti |
+| `QuickAddSheet` (`MovementForm`) | l'unico form per scrivere soldi: inserimento rapido, modifica, ricorrenze (sezione "Ripetizione") | Nativo: sheet con `Form`, importo già a fuoco all'apertura; ⌘N sul Mac. Si apre dal "+" del tab Movimenti. Il selettore segmentato del tipo ha `.frame(maxWidth: .infinity)`: su Mac altrimenti prende solo la larghezza che gli serve |
 | `Wordmark` | logotipo "billy" con il puntino in accento | Custom piccolo |
 | Form e impostazioni | conti, categorie, ricorrenze, esagerazioni, tono | Nativo: `Form`, `Picker`, `Toggle`, `DatePicker` |
 
@@ -137,6 +152,7 @@ Regole di layout per Mac/iPad, scoperte al passo 3:
 - Ogni schermata, colonna o segnaposto prende lo sfondo con `.screenBackground()`: la vista occupa prima TUTTO lo spazio e poi riceve `Palette.bg`. Un `.background(Palette.bg)` diretto su un `ContentUnavailableView` (che si stringe al contenuto) colora solo una striscia e lascia il grigio di sistema intorno, cioè il "doppio sfondo".
 - Il pannello laterale del dettaglio ha larghezza esplicita (`inspectorColumnWidth`) e le sue azioni (Modifica, Elimina) sono pulsanti nel contenuto, non nella toolbar: la stessa vista viene mostrata sia in push sia nel pannello. Su Mac il ruolo `destructive` non colora di rosso da solo: `.foregroundStyle(.red)`.
 - Nelle righe l'importo non si tronca mai (`fixedSize` + `layoutPriority`): cedono titolo e sottotitolo.
+- **Le funzioni importanti non vanno in `.secondaryAction` della toolbar**: su iPhone finiscono nel menu "…", su Mac cadono nel `»` quando la finestra è stretta, e sono solo icone. In toolbar solo l'azione principale (il "+") e i filtri; le entrate a schermate di gestione (Conti, Ricorrenze) sono righe visibili nella lista, con un sottotitolo che dice cosa c'è dentro. Ogni funzione nuova deve avere un punto di accesso che chi apre l'app trova senza cercarlo.
 - Non applicare `navigationSplitViewColumnWidth` a una vista dentro un tab: può finire sulla sidebar dell'app.
 
 ### Accessibilità
@@ -171,13 +187,15 @@ Billy/
   Core/
     Persistence/       PersistenceController, modello .xcdatamodeld, store private+shared
     Money/             Money (centesimi + valuta), formattazione
+    Recurrence/        RecurrenceSchedule (date), RecurrenceBooking (registra/salta)
+    Reminders/         ReminderPlanner, ReminderScheduler, ReminderCoordinator, impostazioni
     Forecast/          motore di previsione e "posso permettermelo?"
     Exaggeration/      rilevamento e regole
     Voice/             BillyTone, BillyVoice
   DesignSystem/
     Tokens/            colori, tipografia, forme, CategoryStyle
     Components/        i componenti della tabella
-  Features/            Home, Movements, Accounts, Charts, Goals, Afford, Household, Settings
+  Features/            Home, Movements, Accounts, Recurrences, Charts, Goals, Afford, Household, Settings
   Resources/           Localizable.xcstrings, Assets
 BillyTests/            forecast, esagerazioni, formattazione soldi
 ```

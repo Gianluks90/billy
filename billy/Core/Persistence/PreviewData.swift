@@ -79,7 +79,8 @@ enum PreviewData {
 
         // Recurring rules
         func makeRule(_ name: String, _ kind: MovementKind, cents: Int64, _ category: CategoryCode,
-                      day: Int16, dueInDays: Int, account: Account) -> RecurringRule {
+                      dueInDays: Int, account: Account) -> RecurringRule {
+            let due = calendar.startOfDay(for: daysFromNow(dueInDays))
             let rule = RecurringRule(context: context)
             rule.name = name
             rule.kind = kind
@@ -87,15 +88,15 @@ enum PreviewData {
             rule.category = category
             rule.frequency = .monthly
             rule.interval = 1
-            rule.dayOfMonth = day
-            rule.nextDueDate = daysFromNow(dueInDays)
+            rule.dayOfMonth = Int16(calendar.component(.day, from: due)) // the schedule day follows the due date
+            rule.nextDueDate = due
             rule.account = account
             rule.household = household
             return rule
         }
-        let rent = makeRule("Affitto", .expense, cents: 78_000, .casa, day: 1, dueInDays: 3, account: main)
-        _ = makeRule("Netflix", .expense, cents: 1_299, .abbonamenti, day: 15, dueInDays: 12, account: card)
-        let salary = makeRule("Stipendio", .income, cents: 190_000, .entrate, day: 27, dueInDays: 20, account: main)
+        let rent = makeRule("Affitto", .expense, cents: 78_000, .casa, dueInDays: 3, account: main)
+        _ = makeRule("Netflix", .expense, cents: 1_299, .abbonamenti, dueInDays: 12, account: card)
+        let salary = makeRule("Stipendio", .income, cents: 190_000, .entrate, dueInDays: 20, account: main)
 
         // Movements: (days ago, kind, cents, category, subcategory, note, account, author)
         struct Row {

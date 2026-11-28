@@ -10,7 +10,7 @@ import SwiftUI
 struct HomeView: View {
     // Like live queries on the database: the Home refreshes when the data changes. Accounts and movements are
     // watched too (not only the household), so adding or editing them updates the figures right away.
-    // TODO(step 4/7): also watch recurring rules and goals when they become editable.
+    // TODO(step 7): also watch goals when they become editable.
     @FetchRequest(sortDescriptors: [], animation: .default)
     private var households: FetchedResults<Household>
 
@@ -20,22 +20,36 @@ struct HomeView: View {
     @FetchRequest(sortDescriptors: [])
     private var movements: FetchedResults<Movement>
 
+    @FetchRequest(sortDescriptors: [])
+    private var recurringRules: FetchedResults<RecurringRule>
+
+    @State private var showsRecurrences = false
+
     var body: some View {
         // Reading the results makes the dependency explicit: any insert, delete or edit re-evaluates the Home.
-        let _ = (accounts.count, movements.count)
+        let _ = (accounts.count, movements.count, recurringRules.count)
 
         Group {
             if let household = households.first {
                 if accounts.isEmpty {
                     HomeNoAccounts(household: household)
                 } else {
-                    HomeContent(snapshot: HomeSnapshot(household: household))
+                    HomeContent(
+                        snapshot: HomeSnapshot(household: household),
+                        onShowRecurrences: { showsRecurrences = true }
+                    )
                 }
             } else {
                 OnboardingView()
             }
         }
         .screenBackground()
+        // Opened from the "In arrivo" block: the same screen as the Ricorrenze row of the Movimenti tab.
+        .sheet(isPresented: $showsRecurrences) {
+            if let household = households.first {
+                RecurrencesView(household: household)
+            }
+        }
     }
 }
 

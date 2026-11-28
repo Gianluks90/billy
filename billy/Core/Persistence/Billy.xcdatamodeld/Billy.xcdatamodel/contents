@@ -49,6 +49,7 @@
     </entity>
     <entity name="RecurringRule" representedClassName="RecurringRule" syncable="YES" codeGenerationType="class">
         <attribute name="amountCents" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES"/>
+        <attribute name="autoBook" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
         <attribute name="categoryCode" attributeType="String" defaultValueString="altro"/>
         <attribute name="dayOfMonth" attributeType="Integer 16" defaultValueString="1" usesScalarValueType="YES"/>
         <attribute name="endDate" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
@@ -60,6 +61,7 @@
         <relationship name="account" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Account" inverseName="recurringRules" inverseEntity="Account"/>
         <relationship name="household" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Household" inverseName="recurringRules" inverseEntity="Household"/>
         <relationship name="movements" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="Movement" inverseName="recurringRule" inverseEntity="Movement"/>
+        <relationship name="subcategory" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Subcategory" inverseName="recurringRules" inverseEntity="Subcategory"/>
     </entity>
     <entity name="Subcategory" representedClassName="Subcategory" syncable="YES" codeGenerationType="class">
         <attribute name="iconName" optional="YES" attributeType="String"/>
@@ -68,6 +70,7 @@
         <relationship name="exaggerationRules" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="ExaggerationRule" inverseName="subcategory" inverseEntity="ExaggerationRule"/>
         <relationship name="household" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Household" inverseName="subcategories" inverseEntity="Household"/>
         <relationship name="movements" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="Movement" inverseName="subcategory" inverseEntity="Movement"/>
+        <relationship name="recurringRules" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="RecurringRule" inverseName="subcategory" inverseEntity="RecurringRule"/>
     </entity>
     <entity name="Movement" representedClassName="Movement" syncable="YES" codeGenerationType="class">
         <attribute name="amountCents" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES"/>

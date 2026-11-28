@@ -37,6 +37,31 @@ extension AccountKind {
     }
 }
 
+extension RecurrenceFrequency {
+    /// Name for the picker.
+    nonisolated var title: LocalizedStringResource {
+        switch self {
+        case .weekly: "Settimanale"
+        case .monthly: "Mensile"
+        case .yearly: "Annuale"
+        }
+    }
+}
+
+extension RecurrenceSchedule {
+    /// "Ogni mese", "Ogni 3 mesi", "Ogni 2 settimane"...
+    nonisolated var summary: LocalizedStringResource {
+        switch (frequency, interval) {
+        case (.weekly, 1): "Ogni settimana"
+        case (.weekly, let count): "Ogni \(count) settimane"
+        case (.monthly, 1): "Ogni mese"
+        case (.monthly, let count): "Ogni \(count) mesi"
+        case (.yearly, 1): "Ogni anno"
+        case (.yearly, let count): "Ogni \(count) anni"
+        }
+    }
+}
+
 extension MovementKind {
     nonisolated var title: LocalizedStringResource {
         switch self {

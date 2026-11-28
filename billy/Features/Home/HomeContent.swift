@@ -11,6 +11,8 @@ import SwiftUI
 /// The texts here are the "friendly" tone written by hand. TODO(step 8): they come from `BillyVoice`.
 struct HomeContent: View {
     let snapshot: HomeSnapshot
+    /// Called when the user taps the next payment: the Home opens the recurring payments.
+    var onShowRecurrences: () -> Void = {}
 
     @Environment(\.locale) private var locale
 
@@ -41,7 +43,12 @@ struct HomeContent: View {
                         )
                     }
 
-                    HomeStats(total: snapshot.total, accountCount: snapshot.accountCount, nextDue: snapshot.nextDue)
+                    HomeStats(
+                        total: snapshot.total,
+                        accountCount: snapshot.accountCount,
+                        nextDue: snapshot.nextDue,
+                        onShowRecurrences: onShowRecurrences
+                    )
 
                     if let goal = snapshot.goal {
                         GoalProgressBlock(
@@ -98,6 +105,7 @@ private struct HomeStats: View {
     let total: Money
     let accountCount: Int
     let nextDue: HomeSnapshot.NextDue?
+    let onShowRecurrences: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -109,13 +117,31 @@ private struct HomeStats: View {
         layout {
             StatBlock(label: "Totale", value: total, caption: "su \(accountCount) conti")
             if let nextDue {
-                StatBlock(label: "In arrivo", value: nextDue.amount, caption: caption(for: nextDue), fill: .soft)
+                // The way into the recurring payments. A late one changes the label: it is waiting for an answer.
+                Button(action: onShowRecurrences) {
+                    StatBlock(
+                        label: label(for: nextDue),
+                        value: nextDue.amount,
+                        caption: caption(for: nextDue),
+                        fill: .soft,
+                        showsDisclosure: true
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Apre le ricorrenze")
             }
         }
     }
 
+    /// "In arrivo", or "Da registrare" once it is due or late.
+    private func label(for nextDue: HomeSnapshot.NextDue) -> LocalizedStringKey {
+        nextDue.daysUntil > 0 ? "In arrivo" : "Da registrare"
+    }
+
     private func caption(for nextDue: HomeSnapshot.NextDue) -> LocalizedStringKey {
         switch nextDue.daysUntil {
+        case ..<(-1): "\(nextDue.name), in ritardo di \(-nextDue.daysUntil) giorni"
+        case -1: "\(nextDue.name), in ritardo di 1 giorno"
         case 0: "\(nextDue.name), oggi"
         case 1: "\(nextDue.name), domani"
         default: "\(nextDue.name), tra \(nextDue.daysUntil) giorni"

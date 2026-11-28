@@ -18,6 +18,7 @@ struct HomeSnapshot: Equatable {
     struct NextDue: Equatable {
         let name: String
         let amount: Money
+        /// Days from today to the due date: 0 is today, negative means late.
         let daysUntil: Int
     }
 
@@ -82,12 +83,13 @@ struct HomeSnapshot: Equatable {
             .reduce(Int64(0)) { $0 + $1.balance.cents }
         total = Money(cents: totalCents, currencyCode: baseCurrency)
 
-        // Next expense due.
+        // Next expense due. A late one counts too (negative days): it is exactly what the user must not miss,
+        // because until it is written down the balance does not include it.
         let today = calendar.startOfDay(for: now)
         let upcoming = ((household.recurringRules as? Set<RecurringRule>) ?? [])
             .filter { $0.kind == .expense }
             .compactMap { rule -> (rule: RecurringRule, due: Date)? in
-                guard let due = rule.nextDueDate, calendar.startOfDay(for: due) >= today else { return nil }
+                guard let due = rule.nextDueDate else { return nil }
                 return (rule, due)
             }
             .min { $0.due < $1.due }
