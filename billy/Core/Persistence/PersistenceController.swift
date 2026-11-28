@@ -24,15 +24,22 @@ final class PersistenceController {
 
     var viewContext: NSManagedObjectContext { container.viewContext }
 
+    /// How the data is stored in this run (see `StorageMode`).
+    let storageMode: StorageMode
+
     /// `inMemory: true` builds a throwaway stack with a single in-memory store and NO CloudKit
     /// options, so it can never read from or write to the user's real iCloud data.
-    init(inMemory: Bool = false) {
+    /// In `.local` mode (the default) the real stack has only the private store and no CloudKit options either:
+    /// the same file, no sync. The mode is already resolved (see `StorageMode.resolve`).
+    init(inMemory: Bool = false, storageMode: StorageMode = .local) {
+        self.storageMode = inMemory ? .local : storageMode
+        let syncs = self.storageMode == .iCloud
         container = NSPersistentCloudKitContainer(name: "Billy")
 
         let privateDescription = Self.makeDescription(fileName: "Billy-private.sqlite", inMemory: inMemory)
         let sharedDescription = Self.makeDescription(fileName: "Billy-shared.sqlite", inMemory: inMemory)
 
-        if !inMemory {
+        if syncs {
             let privateOptions = NSPersistentCloudKitContainerOptions(containerIdentifier: Self.cloudKitContainerIdentifier)
             privateOptions.databaseScope = .private
             privateDescription.cloudKitContainerOptions = privateOptions
@@ -43,7 +50,8 @@ final class PersistenceController {
         }
 
         // In memory there is a single store: two in-memory stores would both be "/dev/null".
-        container.persistentStoreDescriptions = inMemory ? [privateDescription] : [privateDescription, sharedDescription]
+        // The shared store only exists with sync: it holds what other people shared with you through CloudKit.
+        container.persistentStoreDescriptions = syncs ? [privateDescription, sharedDescription] : [privateDescription]
 
         container.loadPersistentStores { description, error in
             if let error {
@@ -54,7 +62,7 @@ final class PersistenceController {
 
         let coordinator = container.persistentStoreCoordinator
         privateStore = privateDescription.url.flatMap { coordinator.persistentStore(for: $0) }
-        sharedStore = inMemory ? nil : sharedDescription.url.flatMap { coordinator.persistentStore(for: $0) }
+        sharedStore = syncs ? sharedDescription.url.flatMap { coordinator.persistentStore(for: $0) } : nil
 
         // Pull remote (CloudKit) changes into the UI context automatically.
         container.viewContext.automaticallyMergesChangesFromParent = true

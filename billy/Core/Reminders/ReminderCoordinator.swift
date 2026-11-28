@@ -91,6 +91,9 @@ final class ReminderCoordinator {
     /// Step 1: the automatic rules write their due payments down. Saves only if something changed, so the save
     /// that this causes does not start another round.
     func bookDuePayments() {
+        // First the doubles that sync may have brought (two households, a payment written twice), so the
+        // booking below works on one clean household.
+        _ = try? HouseholdMaintenance.cleanUp(in: context)
         _ = try? RecurrenceBooking.bookDueAutomatically(in: context, calendar: calendar)
         if context.hasChanges {
             try? context.saveOrRollback()

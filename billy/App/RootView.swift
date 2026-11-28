@@ -9,7 +9,7 @@ import SwiftUI
 /// it becomes a sidebar on iPad and Mac. No custom bar on purpose.
 struct RootView: View {
     private enum AppTab: Hashable {
-        case home, movements, charts, goals
+        case home, movements, charts, goals, settings
     }
 
     /// The selected tab, kept here so the Home can send the user to the Charts.
@@ -29,11 +29,16 @@ struct RootView: View {
             Tab("Obiettivi", systemImage: "target", value: AppTab.goals) {
                 PlaceholderTab(title: "Obiettivi", systemImage: "target")
             }
+            Tab("Impostazioni", systemImage: "gearshape", value: AppTab.settings) {
+                SettingsView()
+            }
         }
         .tabViewStyle(.sidebarAdaptable)
     }
 }
 
 #Preview("RootView · iPhone") {
-    RootView().previewScreen(accent: .violet, appearance: .light)
+    RootView()
+        .environment(EntitlementStore())
+        .previewScreen(accent: .violet, appearance: .light)
 }

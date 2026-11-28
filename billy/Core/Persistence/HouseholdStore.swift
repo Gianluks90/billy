@@ -28,7 +28,7 @@ extension Household {
 
 extension NSManagedObjectContext {
     /// The household of the app. There is one per user (a second one only appears if two devices create
-    /// it before syncing). TODO(step 6): merge duplicates when the sync brings in a second household.
+    /// it before syncing); `HouseholdMaintenance` merges them when the sync brings the second one in.
     func currentHousehold() throws -> Household? {
         let request = Household.fetchRequest()
         request.fetchLimit = 1

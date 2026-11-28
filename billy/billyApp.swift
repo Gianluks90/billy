@@ -12,6 +12,9 @@ struct billyApp: App {
     // Created once for the whole app lifetime (like a root-level service in Angular).
     private let persistence: PersistenceController
 
+    // What the user has (free or Plus): decides which features are unlocked.
+    @State private var entitlements: EntitlementStore
+
     // `@State` keeps the theme alive for the life of the app; it loads and saves the user's choices.
     @State private var theme = ThemeStore(defaults: .standard)
 
@@ -21,8 +24,16 @@ struct billyApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        let persistence = PersistenceController.shared
+        // Local unless the user chose iCloud AND has Plus. The choice is read once, here: changing it applies
+        // at the next launch.
+        let entitlements = EntitlementStore(defaults: .standard)
+        let mode = StorageMode.resolve(
+            requested: StorageSettings().requestedMode,
+            syncUnlocked: entitlements.isUnlocked(.iCloudSync)
+        )
+        let persistence = PersistenceController(storageMode: mode)
         self.persistence = persistence
+        _entitlements = State(initialValue: entitlements)
         _reminders = State(initialValue: ReminderCoordinator(context: persistence.viewContext))
     }
 
@@ -33,6 +44,8 @@ struct billyApp: App {
                 .environment(\.managedObjectContext, persistence.viewContext)
                 // Italian first: remove when the English translation exists (see AppLocale).
                 .environment(\.locale, AppLocale.italian)
+                .environment(entitlements)
+                .environment(\.activeStorageMode, persistence.storageMode)
                 // Theme in the environment + accent as the tint of all native controls + light/dark choice.
                 .themed(by: theme)
                 .task { reminders.start() }
