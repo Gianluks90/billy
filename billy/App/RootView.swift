@@ -29,16 +29,31 @@ struct RootView: View {
             Tab("Obiettivi", systemImage: "target", value: AppTab.goals) {
                 PlaceholderTab(title: "Obiettivi", systemImage: "target")
             }
+            // On the Mac the settings are the usual window (Billy > Settings, or ⌘,): see `billyApp`.
+            #if !os(macOS)
             Tab("Impostazioni", systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView()
             }
+            #endif
         }
         .tabViewStyle(.sidebarAdaptable)
+        #if os(macOS)
+        // Below this the sidebar and the content squash each other. Only the Mac has resizable windows
+        // like this: on iPad the system decides the size (split view, Stage Manager).
+        .frame(minWidth: Self.minWindowWidth, minHeight: Self.minWindowHeight)
+        #endif
     }
+
+    #if os(macOS)
+    private static let minWindowWidth: CGFloat = 650
+    private static let minWindowHeight: CGFloat = 560
+    #endif
 }
 
 #Preview("RootView · iPhone") {
-    RootView()
-        .environment(EntitlementStore())
+    let store = EntitlementStore()
+    return RootView()
+        .environment(store)
+        .environment(PurchaseObserver(entitlements: store))
         .previewScreen(accent: .violet, appearance: .light)
 }

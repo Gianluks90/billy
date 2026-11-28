@@ -20,28 +20,50 @@ nonisolated enum PlusFeature: CaseIterable, Sendable {
 
 /// The ONE place that knows what is unlocked: features ask `isUnlocked(_:)` and never look at purchases.
 ///
-/// TODO(StoreKit): `plan` is stored in `UserDefaults` for now; it will come from the verified StoreKit 2
-/// transactions (purchase, subscription and Apple offer codes) and must not be editable by the user.
+/// The plan comes from the verified StoreKit purchases (`PurchaseObserver` calls `applyPurchases`): a monthly
+/// subscription, a one-time purchase or an Apple offer code all end up here as the same `.plus`.
+/// The last known answer is kept in `UserDefaults` only so the app knows at launch, offline and before StoreKit
+/// has answered, whether to switch iCloud on (the storage mode is read once, at launch). It is a cache, not
+/// a source of truth: StoreKit overwrites it at every launch and on every change.
 @Observable
 final class EntitlementStore {
-    private static let planKey = "plan"
+    /// Same key the old debug switch used: it keeps meaning "forced by hand" (see `setDebugPlan`).
+    private static let debugKey = "plan"
+    private static let purchasedKey = "plan.purchased"
 
-    private(set) var plan: Plan
+    /// What the verified purchases say (or what they said the last time we heard from StoreKit).
+    private(set) var purchasedPlan: Plan
+    /// Forced by hand to try the Plus features: only honored in DEBUG builds.
+    private(set) var debugPlan: Plan
     private let defaults: UserDefaults?
 
-    /// With `defaults` the plan is saved; without, it lives only in memory (tests, previews).
+    /// With `defaults` the answers are saved; without, they live only in memory (tests, previews).
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-        plan = defaults?.string(forKey: Self.planKey).flatMap(Plan.init(rawValue:)) ?? .free
+        purchasedPlan = defaults?.string(forKey: Self.purchasedKey).flatMap(Plan.init(rawValue:)) ?? .free
+        debugPlan = defaults?.string(forKey: Self.debugKey).flatMap(Plan.init(rawValue:)) ?? .free
+    }
+
+    var plan: Plan {
+        #if DEBUG
+        if debugPlan == .plus { return .plus }
+        #endif
+        return purchasedPlan
     }
 
     func isUnlocked(_ feature: PlusFeature) -> Bool {
         plan == .plus
     }
 
-    /// Placeholder for the purchase flow (and the debug switch in the settings).
-    func setPlan(_ newPlan: Plan) {
-        plan = newPlan
-        defaults?.set(newPlan.rawValue, forKey: Self.planKey)
+    /// The verdict of the verified StoreKit transactions (see `PlusProducts.plan(from:now:)`).
+    func applyPurchases(_ newPlan: Plan) {
+        purchasedPlan = newPlan
+        defaults?.set(newPlan.rawValue, forKey: Self.purchasedKey)
+    }
+
+    /// The switch in the settings to try the Plus features without buying. Ignored in Release builds.
+    func setDebugPlan(_ newPlan: Plan) {
+        debugPlan = newPlan
+        defaults?.set(newPlan.rawValue, forKey: Self.debugKey)
     }
 }

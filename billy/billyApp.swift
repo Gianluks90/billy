@@ -15,6 +15,9 @@ struct billyApp: App {
     // What the user has (free or Plus): decides which features are unlocked.
     @State private var entitlements: EntitlementStore
 
+    // Listens to StoreKit (purchases, offer codes, renewals, refunds) and tells `entitlements` what the user owns.
+    @State private var purchases: PurchaseObserver
+
     // `@State` keeps the theme alive for the life of the app; it loads and saves the user's choices.
     @State private var theme = ThemeStore(defaults: .standard)
 
@@ -34,25 +37,48 @@ struct billyApp: App {
         let persistence = PersistenceController(storageMode: mode)
         self.persistence = persistence
         _entitlements = State(initialValue: entitlements)
+        _purchases = State(initialValue: PurchaseObserver(entitlements: entitlements))
         _reminders = State(initialValue: ReminderCoordinator(context: persistence.viewContext))
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                // Makes the Core Data context available to every child view via @Environment.
-                .environment(\.managedObjectContext, persistence.viewContext)
-                // Italian first: remove when the English translation exists (see AppLocale).
-                .environment(\.locale, AppLocale.italian)
-                .environment(entitlements)
-                .environment(\.activeStorageMode, persistence.storageMode)
-                // Theme in the environment + accent as the tint of all native controls + light/dark choice.
-                .themed(by: theme)
-                .task { reminders.start() }
+            configured(RootView())
+                .task {
+                    reminders.start()
+                    purchases.start()
+                }
         }
+        // The window can't be dragged smaller than the minimum size `RootView` asks for.
+        .windowResizability(.contentMinSize)
         // Days go by while the app is closed: when it comes back, plan the reminders again.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { reminders.scheduleSoon() }
         }
+
+        #if os(macOS)
+        // The standard Mac settings window (Billy > Settings, or ⌘,). It is a separate window, so it needs
+        // the same environment as the main one.
+        Settings {
+            configured(SettingsView())
+                .frame(width: 520, height: 560)
+        }
+        #endif
+    }
+
+    /// What every window of the app needs in its environment: the Core Data context, the language,
+    /// the plan, the storage, and the theme.
+    private func configured(_ content: some View) -> some View {
+        content
+            // Makes the Core Data context available to every child view via @Environment.
+            .environment(\.managedObjectContext, persistence.viewContext)
+            // Italian first: remove when the English translation exists (see AppLocale).
+            .environment(\.locale, AppLocale.italian)
+            .environment(entitlements)
+            .environment(purchases)
+            .environment(\.activeStorageMode, persistence.storageMode)
+            .environment(\.privateStore, persistence.privateStore)
+            // Theme in the environment + accent as the tint of all native controls + light/dark choice.
+            .themed(by: theme)
     }
 }
