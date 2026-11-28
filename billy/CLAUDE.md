@@ -56,7 +56,7 @@ Entità principali. Gli importi sono `Int64` (centesimi).
 - `ExaggerationRule`: categoria/sottocategoria, soglia, periodo (week, month), attiva, `snoozedUntil`.
 - Le preferenze personali (tono, colore, tema) NON sono nel grafo condiviso: `@AppStorage`/`UserDefaults`, oppure uno store privato.
 
-Categorie fisse: sono un `enum` nel codice salvato come stringa, NON un'entità e NON una relazione. Servono dati e analisi stabili. Elenco iniziale: casa, cibo, trasporti, salute, svago, shopping, abbonamenti, altro, più `entrate`. Esempio: "Cibo (Ristorante)" = categoria `cibo` + sottocategoria "Ristorante".
+Categorie fisse: sono un `enum` nel codice salvato come stringa, NON un'entità e NON una relazione. Servono dati e analisi stabili. Elenco: casa, cibo, trasporti, salute, svago, shopping, abbonamenti, finanziamenti, altro, più `entrate`. **Abbonamenti** = servizi che si pagano a periodo e si possono disdire (palestra, streaming); **Finanziamenti** = un acquisto pagato a rate con una fine (frigorifero, auto). Entrambi sono quasi sempre ricorrenze, ma restano categorie separate. I finanziamenti contano tra le spese essenziali (`isEssential`): niente prediche. Aggiungere una categoria è solo un caso dell'enum (nessuna migrazione). Esempio: "Cibo (Ristorante)" = categoria `cibo` + sottocategoria "Ristorante".
 
 Vincoli CloudKit da rispettare dal primo giorno:
 - attributi opzionali o con valore di default; relazioni opzionali con relazione inversa;
@@ -96,6 +96,11 @@ Comportamenti decisi al passo 5 (grafici):
 - **Dati di esempio**: `PreviewData` ha 5 mesi di storia in più, con i saldi iniziali corretti perché i totali (Home € 12.480) non cambino.
 - **Mac**: un `Picker` segmentato riempie la riga solo se mostra l'etichetta (`.labelsHidden()` solo fuori da macOS); `.frame(maxWidth:)` non basta. Nei grafici resta stretto e centrato (look nativo Mac).
 
+Passo 5.5 (aggiunte ai grafici, prima del passo 6):
+- **Insieme**: il selettore dei Grafici ha tre voci: Spese, Entrate, Insieme. "Insieme" (`MonthlyFlowChart`) mostra per ogni mese due barre affiancate (entrate in verde, spese neutre) e nel riepilogo il netto del mese (entrate meno spese, con il segno). Logica: `ChartData.monthlyFlows`.
+- **Dove vanno i soldi**: terzo blocco, visibile con Spese e Insieme, non con Entrate. Un anello (`CategoryRingChart`, `SectorMark` con `innerRadius`) con le spese del mese per categoria, il totale al centro (o la categoria sotto il dito) e sotto una lista con icona, nome, percentuale e importo. Il mese si sceglie da un menu (default il corrente). Al massimo 6 fette: le più piccole si fondono in "Altro" senza perdere denaro e senza creare due "Altro" (`ChartData.categoryBreakdown`). Le barre circolari concentriche NON esistono in Swift Charts: l'anello è il più vicino. Le percentuali sono arrotondate, quindi possono non sommare a 100.
+- **Home**: blocco "Questo mese" con il netto e, sotto, entrate e spese; un tap apre il tab Grafici (`RootView` tiene la selezione del tab). Stesse cifre dei Grafici (`HomeSnapshot.monthIncome/monthExpenses`, test dedicato).
+
 ## Logica chiave (Swift puro, con test unitari)
 
 Test: target `billyTests` (Swift Testing) con l'app `billy` come host (`TEST_HOST`, `BUNDLE_LOADER = $(TEST_HOST)` e dipendenza dal target `billy`; non puntare a mano al `.debug.dylib`). Lo scheme `billy` esegue già i test. I dati di esempio (`PreviewData`, solo DEBUG) stanno in uno store in memoria senza CloudKit; i test sul modello (`PersistenceModelTests`) fanno rispettare i vincoli CloudKit di sopra.
@@ -121,7 +126,7 @@ Principi: energico ma pulito, blocchi grossi in stile widget, poca roba per sche
 - **Accento personalizzabile** (`accent`), scelto dall'utente tra preset: viola #4B2FF0 (default), arancio #FF6A2B, rosa #FF3D8B, lime #B6F03C. Deriva sempre `onAccent` calcolando il contrasto WCAG: bianco o #16151A, quello con il rapporto più alto. Mai testo accento su sfondo chiaro senza controllare il contrasto.
 - `soft` = accento al 20% (chiaro) / 26% (scuro) sopra lo sfondo, per blocchi secondari.
 - Importi: negativi in `ink`, positivi in verde (#0B7A43 chiaro; scegliere una variante leggibile per lo scuro). Mai solo il colore a distinguerli: serve anche il segno.
-- **Colori categoria** (tinta dell'icona e dei grafici, uguali in tutta l'app): casa azzurro, cibo verde, trasporti giallo, salute teal, svago corallo, shopping viola chiaro, abbonamenti blu, altro grigio, entrate verde scuro. Da definire nel codice come `CategoryStyle` con simbolo SF e tinta.
+- **Colori categoria** (tinta dell'icona e dei grafici, uguali in tutta l'app): casa azzurro, cibo verde, trasporti giallo, salute teal, svago corallo, shopping viola chiaro, abbonamenti blu, finanziamenti ambra scuro, altro grigio, entrate verde scuro. Da definire nel codice come `CategoryStyle` con simbolo SF e tinta.
 - **Tipografia**: partire con il sistema (SF) con `.fontDesign(.rounded)` per numeri e titoli grossi, SF normale per il testo. Sempre stili di testo con Dynamic Type, mai dimensioni fisse. Numeri con `.monospacedDigit()`. Il prototipo usava Bricolage Grotesque (titoli) e DM Sans (testo): valutare di includerli più avanti, non ora.
 - **Forme e spazi**: griglia da 4 pt. Blocchi con angoli molto arrotondati (28-32 pt, `.continuous`), pillole e bottoni completamente tondi. Padding blocco 16-20, spazio tra blocchi 10-14.
 - **Movimento**: molle leggere, feedback aptico alla conferma. Rispettare "Riduci movimento".
@@ -148,9 +153,11 @@ Per ognuno: scopo e approccio. "Nativo" = componente SwiftUI standard con stile;
 | `MovementRow` | icona, titolo, conto · autore, importo | Nativo `List` + vista di riga |
 | `AccountRow` | puntino colore, nome, tipo, saldo | Nativo `List` |
 | `MonthlyBarChart` | barre mensili, mese corrente in accento, linea tratteggiata della media | Nativo Swift Charts (`BarMark`, `RuleMark`) |
+| `MonthlyFlowChart` | entrate e spese di ogni mese affiancate, netto nel riepilogo | Nativo Swift Charts (`BarMark` con `.position(by:)`) |
+| `CategoryRingChart` | spese del mese per categoria: anello + lista | Nativo Swift Charts (`SectorMark`) + righe con `CategoryIcon` |
 | `TrendChart` | andamento della spesa/saldo con proiezione tratteggiata | Nativo Swift Charts (`LineMark`) |
 | `AffordVerdictCard` | voce desiderata, prezzo, verdetto, 3/6/12 mesi, curva | Custom sopra `BlockCard` + Swift Charts |
-| `QuickAddSheet` (`MovementForm`) | l'unico form per scrivere soldi: inserimento rapido, modifica, ricorrenze (sezione "Ripetizione") | Nativo: sheet con `Form`, importo già a fuoco all'apertura; ⌘N sul Mac. Si apre dal "+" del tab Movimenti. Il selettore segmentato del tipo ha `.frame(maxWidth: .infinity)`: su Mac altrimenti prende solo la larghezza che gli serve |
+| `QuickAddSheet` (`MovementForm`) | l'unico form per scrivere soldi: inserimento rapido, modifica, ricorrenze (sezione "Ripetizione") | Nativo: sheet con `Form`, importo già a fuoco all'apertura; ⌘N sul Mac. Si apre dal "+" del tab Movimenti. Il selettore segmentato del tipo mostra l'etichetta su Mac (altrimenti non riempie la riga) |
 | `Wordmark` | logotipo "billy" con il puntino in accento | Custom piccolo |
 | Form e impostazioni | conti, categorie, ricorrenze, esagerazioni, tono | Nativo: `Form`, `Picker`, `Toggle`, `DatePicker` |
 

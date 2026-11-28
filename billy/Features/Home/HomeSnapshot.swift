@@ -51,6 +51,14 @@ struct HomeSnapshot: Equatable {
     let nextDue: NextDue?
     let goal: GoalProgress?
     let nudge: NudgeInfo?
+    /// Income and spending written down so far this month (transfers never count).
+    let monthIncome: Money
+    let monthExpenses: Money
+
+    /// What is left (or missing) this month so far: income minus spending.
+    var monthNet: Money {
+        Money(cents: monthIncome.cents - monthExpenses.cents, currencyCode: monthIncome.currencyCode)
+    }
 
     init(
         household: Household,
@@ -100,6 +108,13 @@ struct HomeSnapshot: Equatable {
                 daysUntil: calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: item.due)).day ?? 0
             )
         }
+
+        // This month so far, from the same numbers as the Charts tab.
+        let thisMonth = ChartData.monthlyFlows(
+            ChartsSnapshot(household: household).movements, currencyCode: baseCurrency, months: 1, now: now, calendar: calendar
+        ).last
+        monthIncome = Money(cents: thisMonth?.incomeCents ?? 0, currencyCode: baseCurrency)
+        monthExpenses = Money(cents: thisMonth?.expenseCents ?? 0, currencyCode: baseCurrency)
 
         // Goal closest to its deadline.
         let nextGoal = ((household.goals as? Set<Goal>) ?? [])

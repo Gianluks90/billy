@@ -18,11 +18,12 @@ nonisolated enum CategoryCode: String, CaseIterable, Sendable {
     case svago
     case shopping
     case abbonamenti
+    case finanziamenti
     case altro
     case entrate
 
-    /// Essential categories: Billy never lectures about them.
-    var isEssential: Bool { self == .casa || self == .salute }
+    /// Essential categories: Billy never lectures about them (installments are a commitment, not a whim).
+    var isEssential: Bool { self == .casa || self == .salute || self == .finanziamenti }
 
     /// Categories a movement of this kind can have: expenses use every category except `entrate`,
     /// income uses only `entrate`, and transfers have no category.

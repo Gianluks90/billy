@@ -13,6 +13,8 @@ struct HomeContent: View {
     let snapshot: HomeSnapshot
     /// Called when the user taps the next payment: the Home opens the recurring payments.
     var onShowRecurrences: () -> Void = {}
+    /// Called when the user taps "Questo mese": the app opens the Charts tab.
+    var onShowCharts: () -> Void = {}
 
     @Environment(\.locale) private var locale
 
@@ -49,6 +51,18 @@ struct HomeContent: View {
                         nextDue: snapshot.nextDue,
                         onShowRecurrences: onShowRecurrences
                     )
+
+                    // Income and spending so far this month: the overall picture, and the way into the charts.
+                    Button(action: onShowCharts) {
+                        StatBlock(
+                            label: "Questo mese",
+                            value: snapshot.monthNet,
+                            caption: "\(snapshot.monthIncome.formattedCompact(locale: locale)) entrate, \(snapshot.monthExpenses.formattedCompact(locale: locale)) spese",
+                            showsDisclosure: true
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Apre i grafici")
 
                     if let goal = snapshot.goal {
                         GoalProgressBlock(

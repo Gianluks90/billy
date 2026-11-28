@@ -19,8 +19,10 @@ private func date(_ year: Int, _ month: Int, _ day: Int, hour: Int = 0) -> Date 
     rome.date(from: DateComponents(year: year, month: month, day: day, hour: hour)) ?? .distantPast
 }
 
-private func movement(_ kind: MovementKind, _ cents: Int64, _ date: Date, currency: String = "EUR") -> ChartMovement {
-    ChartMovement(date: date, kind: kind, cents: cents, currencyCode: currency)
+private func movement(
+    _ kind: MovementKind, _ cents: Int64, _ date: Date, currency: String = "EUR", category: CategoryCode = .altro
+) -> ChartMovement {
+    ChartMovement(date: date, kind: kind, cents: cents, currencyCode: currency, category: category)
 }
 
 private let now = date(2026, 11, 28, hour: 15)
@@ -198,6 +200,85 @@ struct TrendTests {
     }
 }
 
+struct MonthlyFlowTests {
+
+    @Test func eachMonthHasItsIncomeAndItsSpending() {
+        let flows = ChartData.monthlyFlows(movements, currencyCode: "EUR", months: 4, now: now, calendar: rome)
+
+        #expect(flows.map(\.month) == [date(2026, 8, 1), date(2026, 9, 1), date(2026, 10, 1), date(2026, 11, 1)])
+        #expect(flows.map(\.incomeCents) == [100_000, 0, 0, 0])
+        #expect(flows.map(\.expenseCents) == [20_000, 30_000, 40_000, 12_000])
+        #expect(flows.map(\.isCurrent) == [false, false, false, true])
+    }
+
+    @Test func theNetIsIncomeMinusSpending() {
+        let flows = ChartData.monthlyFlows(movements, currencyCode: "EUR", months: 4, now: now, calendar: rome)
+        // The transfer of October is not part of it.
+        #expect(flows.map(\.netCents) == [80_000, -30_000, -40_000, -12_000])
+    }
+}
+
+struct CategoryBreakdownTests {
+    private func spend(_ cents: Int64, _ category: CategoryCode, _ day: Int = 10, month: Int = 11) -> ChartMovement {
+        movement(.expense, cents, date(2026, month, day), category: category)
+    }
+
+    private let november: [ChartMovement] = [
+        movement(.expense, 78_000, date(2026, 11, 1), category: .casa),
+        movement(.expense, 20_000, date(2026, 11, 8), category: .cibo),
+        movement(.expense, 5_000, date(2026, 11, 20), category: .cibo),
+        movement(.expense, 3_000, date(2026, 11, 3), category: .trasporti),
+        movement(.expense, 2_000, date(2026, 11, 4), category: .svago),
+        movement(.expense, 1_500, date(2026, 11, 5), category: .shopping),
+        movement(.expense, 1_000, date(2026, 11, 6), category: .salute),
+        movement(.expense, 500, date(2026, 11, 7), category: .altro),
+        movement(.expense, 400, date(2026, 11, 30, hour: 23), category: .abbonamenti),
+        // None of these belong in the ring:
+        movement(.expense, 99_999, date(2026, 10, 31, hour: 23), category: .cibo), // another month
+        movement(.expense, 99_999, date(2026, 12, 1), category: .cibo), // another month
+        movement(.income, 190_000, date(2026, 11, 27), category: .entrate), // not spending
+        movement(.transfer, 20_000, date(2026, 11, 5)), // not spending
+        movement(.expense, 99_999, date(2026, 11, 9), currency: "USD", category: .casa) // another currency
+    ]
+
+    @Test func spendingIsGroupedByCategoryBiggestFirst() {
+        let slices = ChartData.categoryBreakdown(november, month: date(2026, 11, 15), currencyCode: "EUR", maxSlices: 10, calendar: rome)
+
+        #expect(slices.map(\.category) == [.casa, .cibo, .trasporti, .svago, .shopping, .salute, .altro, .abbonamenti])
+        #expect(slices.map(\.cents) == [78_000, 25_000, 3_000, 2_000, 1_500, 1_000, 500, 400])
+    }
+
+    @Test func theSmallestCategoriesAreFoldedIntoOther() {
+        let slices = ChartData.categoryBreakdown(november, month: date(2026, 11, 15), currencyCode: "EUR", maxSlices: 6, calendar: rome)
+
+        // Salute (1.000) + Altro (500) + Abbonamenti (400) become one "Altro" of 1.900.
+        #expect(slices.map(\.category) == [.casa, .cibo, .trasporti, .svago, .altro, .shopping])
+        #expect(slices.map(\.cents) == [78_000, 25_000, 3_000, 2_000, 1_900, 1_500])
+    }
+
+    @Test func foldingNeverLosesMoneyNorMakesTwoOthers() {
+        let spread = [
+            spend(50_000, .altro), spend(40_000, .cibo), spend(30_000, .casa), spend(1_000, .svago), spend(500, .salute)
+        ]
+        let slices = ChartData.categoryBreakdown(spread, month: date(2026, 11, 1), currencyCode: "EUR", maxSlices: 3, calendar: rome)
+
+        #expect(slices.filter { $0.category == .altro }.count == 1)
+        #expect(slices.reduce(Int64(0)) { $0 + $1.cents } == 121_500)
+    }
+
+    @Test func aMonthWithoutSpendingHasNoSlices() {
+        #expect(ChartData.categoryBreakdown(november, month: date(2026, 9, 1), currencyCode: "EUR", calendar: rome).isEmpty)
+        #expect(ChartData.categoryBreakdown([], month: date(2026, 11, 1), currencyCode: "EUR", calendar: rome).isEmpty)
+    }
+
+    @Test func percentsAreRoundedWholeNumbers() {
+        #expect(ChartData.percent(1, of: 3) == 33)
+        #expect(ChartData.percent(2, of: 3) == 67)
+        #expect(ChartData.percent(5, of: 5) == 100)
+        #expect(ChartData.percent(5, of: 0) == 0)
+    }
+}
+
 /// The charts fed by the sample household: the pieces fit together with the rest of the app.
 @MainActor
 struct ChartsSnapshotTests {
@@ -250,5 +331,18 @@ struct ChartsSnapshotTests {
         #expect(history.count >= 4)
         #expect(ChartData.averageMonthlyChange(history) != nil)
         #expect(!ChartData.trend(from: history).isEmpty)
+    }
+
+    @Test func theHomeShowsTheSameMonthAsTheCharts() throws {
+        let household = try household()
+        let snapshot = ChartsSnapshot(household: household)
+        let flow = try #require(
+            ChartData.monthlyFlows(snapshot.movements, currencyCode: "EUR", months: 1, now: .now).last
+        )
+        let home = HomeSnapshot(household: household)
+
+        #expect(home.monthIncome.cents == flow.incomeCents)
+        #expect(home.monthExpenses.cents == flow.expenseCents)
+        #expect(home.monthNet.cents == flow.incomeCents - flow.expenseCents)
     }
 }

@@ -13,6 +13,8 @@ nonisolated struct ChartMovement: Equatable, Sendable {
     let cents: Int64
     /// Currency of the account the movement belongs to.
     let currencyCode: String
+    /// Only the category breakdown reads it; the other charts don't care.
+    var category: CategoryCode = .altro
 }
 
 /// The numbers behind the charts. Pure functions of the movements and the clock, so they are easy to test.
@@ -33,6 +35,26 @@ nonisolated enum ChartData {
         let cents: Int64
 
         var id: Date { date }
+    }
+
+    /// Income and spending of one month, side by side.
+    struct MonthlyFlow: Equatable, Identifiable, Sendable {
+        let month: Date
+        let incomeCents: Int64
+        let expenseCents: Int64
+        let isCurrent: Bool
+
+        /// What is left (or missing) at the end of the month: income minus spending.
+        var netCents: Int64 { incomeCents - expenseCents }
+        var id: Date { month }
+    }
+
+    /// One slice of the spending breakdown.
+    struct CategorySlice: Equatable, Identifiable, Sendable {
+        let category: CategoryCode
+        let cents: Int64
+
+        var id: CategoryCode { category }
     }
 
     // MARK: Monthly totals
@@ -69,6 +91,68 @@ nonisolated enum ChartData {
         let sum = completed.reduce(Int64(0)) { $0 + $1.cents }
         let count = Int64(completed.count)
         return (sum + count / 2) / count
+    }
+
+    // MARK: Income and spending together
+
+    /// Income and spending for each of the last `months` months (oldest first, the current month last).
+    static func monthlyFlows(
+        _ movements: [ChartMovement],
+        currencyCode: String,
+        months: Int,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> [MonthlyFlow] {
+        let income = monthlyTotals(movements, kind: .income, currencyCode: currencyCode, months: months, now: now, calendar: calendar)
+        let expenses = monthlyTotals(movements, kind: .expense, currencyCode: currencyCode, months: months, now: now, calendar: calendar)
+        return zip(income, expenses).map {
+            MonthlyFlow(month: $0.month, incomeCents: $0.cents, expenseCents: $1.cents, isCurrent: $0.isCurrent)
+        }
+    }
+
+    // MARK: Where the money goes
+
+    /// Spending of the month of `month`, by category, biggest first. At most `maxSlices` slices: the smallest ones
+    /// are folded into "Altro" so the ring stays readable. Categories with nothing spent are left out.
+    static func categoryBreakdown(
+        _ movements: [ChartMovement],
+        month: Date,
+        currencyCode: String,
+        maxSlices: Int = 6,
+        calendar: Calendar = .current
+    ) -> [CategorySlice] {
+        let start = startOfMonth(month, calendar: calendar)
+        let end = calendar.date(byAdding: .month, value: 1, to: start) ?? start
+
+        var perCategory: [CategoryCode: Int64] = [:]
+        for movement in movements where movement.kind == .expense && movement.currencyCode == currencyCode
+            && movement.date >= start && movement.date < end {
+            perCategory[movement.category, default: 0] += movement.cents
+        }
+
+        // Ties are broken by the category order, so the result never depends on dictionary ordering.
+        let order = CategoryCode.allCases
+        func rank(_ category: CategoryCode) -> Int { order.firstIndex(of: category) ?? order.count }
+        let sorted = perCategory
+            .filter { $0.value > 0 }
+            .sorted { $0.value != $1.value ? $0.value > $1.value : rank($0.key) < rank($1.key) }
+            .map { CategorySlice(category: $0.key, cents: $0.value) }
+
+        let limit = max(2, maxSlices)
+        guard sorted.count > limit else { return sorted }
+
+        let kept = Array(sorted.prefix(limit - 1))
+        let folded = sorted.dropFirst(limit - 1).reduce(Int64(0)) { $0 + $1.cents }
+        // "Altro" may already be among the biggest: then the small ones join it instead of making a second one.
+        let others = kept.first { $0.category == .altro }
+        let merged = kept.filter { $0.category != .altro } + [CategorySlice(category: .altro, cents: (others?.cents ?? 0) + folded)]
+        return merged.sorted { $0.cents > $1.cents }
+    }
+
+    /// Whole percent of `total` that `part` is (a ratio, not an amount of money).
+    static func percent(_ part: Int64, of total: Int64) -> Int {
+        guard total > 0 else { return 0 }
+        return Int((part * 100 + total / 2) / total)
     }
 
     // MARK: Balance over time

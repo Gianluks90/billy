@@ -32,7 +32,8 @@ struct ChartsSnapshot: Equatable {
                 date: date,
                 kind: movement.kind,
                 cents: movement.amountCents,
-                currencyCode: account.currencyCode ?? defaultCurrency
+                currencyCode: account.currencyCode ?? defaultCurrency,
+                category: movement.category
             )
         }
     }

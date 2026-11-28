@@ -16,6 +16,7 @@ extension CategoryCode {
         case .svago: "Svago"
         case .shopping: "Shopping"
         case .abbonamenti: "Abbonamenti"
+        case .finanziamenti: "Finanziamenti"
         case .altro: "Altro"
         case .entrate: "Entrate"
         }
@@ -31,6 +32,7 @@ extension CategoryCode {
         case .svago: RGB(hex: 0xFF6F61) // coral
         case .shopping: RGB(hex: 0xA58BFF) // light purple
         case .abbonamenti: RGB(hex: 0x3B6FE0) // blue
+        case .finanziamenti: RGB(hex: 0xD9822B) // amber brown, far from the yellow of transport
         case .altro: RGB(hex: 0x8E8E99) // gray
         case .entrate: RGB(hex: 0x0B7A43) // dark green
         }
@@ -45,6 +47,7 @@ extension CategoryCode {
         case .svago: "party.popper.fill"
         case .shopping: "bag.fill"
         case .abbonamenti: "repeat"
+        case .finanziamenti: "creditcard.fill"
         case .altro: "ellipsis"
         case .entrate: "arrow.down.circle.fill"
         }

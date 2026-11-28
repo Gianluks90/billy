@@ -51,16 +51,22 @@ private struct ChartsEmptyState: View {
 private struct ChartsContent: View {
     let snapshot: ChartsSnapshot
 
-    /// What the bar chart counts: spending or income.
-    @State private var kind: MovementKind = .expense
+    /// What the monthly chart shows.
+    private enum Mode: Hashable {
+        case expense
+        case income
+        /// Income and spending side by side.
+        case both
+    }
+
+    @State private var mode: Mode = .expense
     /// How many months the charts look back.
     @State private var months = 6
+    /// The month the category ring talks about (any day of it).
+    @State private var ringMonth = Date.now
 
     var body: some View {
         let now = Date.now
-        let totals = ChartData.monthlyTotals(
-            snapshot.movements, kind: kind, currencyCode: snapshot.currencyCode, months: months, now: now
-        )
         let history = ChartData.balanceHistory(
             snapshot.movements, initialCents: snapshot.initialCents, currencyCode: snapshot.currencyCode, months: months, now: now
         )
@@ -71,9 +77,10 @@ private struct ChartsContent: View {
                     .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                     .accessibilityAddTraits(.isHeader)
 
-                Picker("Cosa mostrare", selection: $kind) {
-                    Text("Spese").tag(MovementKind.expense)
-                    Text("Entrate").tag(MovementKind.income)
+                Picker("Cosa mostrare", selection: $mode) {
+                    Text("Spese").tag(Mode.expense)
+                    Text("Entrate").tag(Mode.income)
+                    Text("Insieme").tag(Mode.both)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -82,17 +89,28 @@ private struct ChartsContent: View {
                 BlockCard {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text(barChartTitle)
+                            Text(monthlyTitle)
                                 .font(.headline)
                                 .accessibilityAddTraits(.isHeader)
                             Spacer(minLength: 8)
                             rangePicker
                         }
-                        MonthlyBarChart(
-                            totals: totals,
-                            averageCents: ChartData.averageOfCompletedMonths(totals),
-                            currencyCode: snapshot.currencyCode
-                        )
+                        monthlyChart(now: now)
+                    }
+                }
+
+                if mode != .income {
+                    BlockCard {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Text("Dove vanno i soldi")
+                                    .font(.headline)
+                                    .accessibilityAddTraits(.isHeader)
+                                Spacer(minLength: 8)
+                                monthPicker(now: now)
+                            }
+                            categoryRing
+                        }
                     }
                 }
 
@@ -114,11 +132,74 @@ private struct ChartsContent: View {
             .frame(maxWidth: Metrics.maxContentWidth)
             .frame(maxWidth: .infinity)
         }
+        // A shorter range may no longer contain the chosen month: start again from the current one.
+        .onChange(of: months) { ringMonth = .now }
     }
 
     // Typed as LocalizedStringKey so the literals are translatable (a ternary of literals would become a plain String).
-    private var barChartTitle: LocalizedStringKey {
-        kind == .expense ? "Spese per mese" : "Entrate per mese"
+    private var monthlyTitle: LocalizedStringKey {
+        switch mode {
+        case .expense: "Spese per mese"
+        case .income: "Entrate per mese"
+        case .both: "Entrate e spese per mese"
+        }
+    }
+
+    @ViewBuilder
+    private func monthlyChart(now: Date) -> some View {
+        switch mode {
+        case .expense, .income:
+            let totals = ChartData.monthlyTotals(
+                snapshot.movements, kind: mode == .income ? .income : .expense,
+                currencyCode: snapshot.currencyCode, months: months, now: now
+            )
+            MonthlyBarChart(
+                totals: totals,
+                averageCents: ChartData.averageOfCompletedMonths(totals),
+                currencyCode: snapshot.currencyCode
+            )
+        case .both:
+            MonthlyFlowChart(
+                flows: ChartData.monthlyFlows(snapshot.movements, currencyCode: snapshot.currencyCode, months: months, now: now),
+                currencyCode: snapshot.currencyCode
+            )
+        }
+    }
+
+    // MARK: Category ring
+
+    @ViewBuilder
+    private var categoryRing: some View {
+        let slices = ChartData.categoryBreakdown(snapshot.movements, month: ringMonth, currencyCode: snapshot.currencyCode)
+        if slices.isEmpty {
+            Text("Nessuna spesa in questo mese.")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 120)
+        } else {
+            CategoryRingChart(slices: slices, currencyCode: snapshot.currencyCode)
+        }
+    }
+
+    /// The months of the chosen range, newest first.
+    private func monthPicker(now: Date) -> some View {
+        let options = ChartData.monthlyTotals(
+            snapshot.movements, kind: .expense, currencyCode: snapshot.currencyCode, months: months, now: now
+        ).reversed().map(\.month)
+        return Picker("Mese", selection: monthSelection) {
+            ForEach(options, id: \.self) { month in
+                Text(month, format: .dateTime.month(.abbreviated).year()).tag(month)
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+    }
+
+    /// The picker works on first-of-the-month dates; the state may hold any day of the month.
+    private var monthSelection: Binding<Date> {
+        Binding(
+            get: { ChartData.startOfMonth(ringMonth) },
+            set: { ringMonth = $0 }
+        )
     }
 
     private var rangePicker: some View {

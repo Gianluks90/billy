@@ -23,6 +23,9 @@ struct HomeView: View {
     @FetchRequest(sortDescriptors: [])
     private var recurringRules: FetchedResults<RecurringRule>
 
+    /// Opens the Charts tab (the tabs live in `RootView`).
+    var onShowCharts: () -> Void = {}
+
     @State private var showsRecurrences = false
 
     var body: some View {
@@ -36,7 +39,8 @@ struct HomeView: View {
                 } else {
                     HomeContent(
                         snapshot: HomeSnapshot(household: household),
-                        onShowRecurrences: { showsRecurrences = true }
+                        onShowRecurrences: { showsRecurrences = true },
+                        onShowCharts: onShowCharts
                     )
                 }
             } else {
