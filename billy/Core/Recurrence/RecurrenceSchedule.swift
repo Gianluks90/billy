@@ -45,6 +45,24 @@ nonisolated struct RecurrenceSchedule: Equatable, Sendable {
         return dates
     }
 
+    /// The most payments one rule ever counts: far more than anyone needs (50 years of monthly payments),
+    /// and a limit so a typo can never make the app loop for long.
+    static let maxPayments = 600
+
+    /// How many payments fall from `start` to `end`, both included. Zero if `end` comes before `start`.
+    func paymentCount(from start: Date, through end: Date, calendar: Calendar = .current) -> Int {
+        occurrences(from: start, through: calendar.startOfDay(for: end), limit: Self.maxPayments, calendar: calendar).count
+    }
+
+    /// The date of the `number`th payment, `start` being the first one (so 1 is `start` itself).
+    func dateOfPayment(_ number: Int, from start: Date, calendar: Calendar = .current) -> Date {
+        var current = calendar.startOfDay(for: start)
+        for _ in 1..<max(1, min(number, Self.maxPayments)) {
+            current = next(after: current, calendar: calendar)
+        }
+        return current
+    }
+
     /// Moves to the same schedule day `months` later, clamped to the length of that month.
     private func shifted(_ day: Date, byMonths months: Int, calendar: Calendar) -> Date {
         guard

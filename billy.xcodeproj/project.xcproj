@@ -28,6 +28,7 @@
       ],
     },
     { "kind": "folder", "path": "billyTests", "target-membership": [ "billyTests" ] },
+    { "path": "Billy.storekit" },
     {
       "kind": "group",
       "name": "Products",

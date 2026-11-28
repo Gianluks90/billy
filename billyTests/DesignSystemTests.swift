@@ -266,6 +266,85 @@ struct AccountBalanceTests {
         #expect(source.balance.cents == 77_500)
         // 50.000 + 30.000
         #expect(destination.balance.cents == 80_000)
+        _ = movements
+    }
+}
+
+/// What an account's balance counts: what has happened up to today, not what is only planned.
+@MainActor
+struct PlannedBalanceTests {
+    /// A context of its own: the shared sample one is rolled back by other tests running at the same time,
+    /// which would wipe objects that are not saved yet. It reuses the app's model (loading it twice aborts).
+    private func makeContext() throws -> NSManagedObjectContext {
+        let model = PersistenceController.preview.container.managedObjectModel
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
+        try coordinator.addPersistentStore(ofType: NSInMemoryStoreType, configurationName: nil, at: nil, options: nil)
+        let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+        return context
+    }
+
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }
+
+    private func day(_ day: Int, hour: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour)) ?? .distantPast
+    }
+
+    @Test func onlyAMovementAfterTodayIsPlanned() throws {
+        let context = try makeContext()
+        func movement(on date: Date?) -> Movement {
+            let movement = Movement(context: context)
+            movement.date = date
+            return movement
+        }
+        let today = day(15, hour: 8)
+
+        #expect(!movement(on: day(10)).isPlanned(asOf: today, calendar: calendar)) // past
+        #expect(!movement(on: day(15, hour: 23)).isPlanned(asOf: today, calendar: calendar)) // later today
+        #expect(!movement(on: nil).isPlanned(asOf: today, calendar: calendar)) // no date
+        #expect(movement(on: day(16)).isPlanned(asOf: today, calendar: calendar)) // tomorrow
+        // And it stops being planned when its day comes.
+        #expect(!movement(on: day(16)).isPlanned(asOf: day(16, hour: 7), calendar: calendar))
+    }
+
+    @Test func aFutureMovementDoesNotMoveTheBalanceUntilItsDay() throws {
+        let context = try makeContext()
+        let source = Account(context: context)
+        source.initialBalanceCents = 100_000
+        let destination = Account(context: context)
+        destination.initialBalanceCents = 50_000
+
+        func add(_ kind: MovementKind, _ cents: Int64, on date: Date?, to other: Account? = nil) -> Movement {
+            let movement = Movement(context: context)
+            movement.kind = kind
+            movement.amountCents = cents
+            movement.date = date
+            movement.account = source
+            movement.destinationAccount = other
+            return movement
+        }
+        let movements = [
+            add(.expense, 2_500, on: day(10)), // past
+            add(.expense, 1_000, on: day(15, hour: 23)), // later today: counts
+            add(.expense, 4_000, on: day(16)), // tomorrow: planned
+            add(.income, 7_000, on: day(20)), // planned
+            add(.transfer, 30_000, on: day(18), to: destination), // planned, on both sides
+            add(.expense, 500, on: nil) // no date: counts, as it always did
+        ]
+
+        let today = day(15, hour: 8)
+        // 100.000 - 2.500 - 1.000 - 500
+        #expect(source.balance(asOf: today, calendar: calendar).cents == 96_000)
+        #expect(destination.balance(asOf: today, calendar: calendar).cents == 50_000)
+
+        // Once the days pass, the planned ones count: 96.000 - 4.000 + 7.000 - 30.000.
+        let later = day(21)
+        #expect(source.balance(asOf: later, calendar: calendar).cents == 69_000)
+        #expect(destination.balance(asOf: later, calendar: calendar).cents == 80_000)
 
         movements.forEach(context.delete)
         context.delete(source)

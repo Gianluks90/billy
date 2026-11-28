@@ -170,7 +170,7 @@ private struct ChartsContent: View {
 
     @ViewBuilder
     private var categoryRing: some View {
-        let slices = ChartData.categoryBreakdown(snapshot.movements, month: ringMonth, currencyCode: snapshot.currencyCode)
+        let slices = ChartData.categoryBreakdown(snapshot.movements, month: ringMonth, now: .now, currencyCode: snapshot.currencyCode)
         if slices.isEmpty {
             Text("Nessuna spesa in questo mese.")
                 .foregroundStyle(.secondary)

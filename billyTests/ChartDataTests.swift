@@ -223,6 +223,10 @@ struct CategoryBreakdownTests {
         movement(.expense, cents, date(2026, month, day), category: category)
     }
 
+    /// The fixture runs to the end of November, so "today" is after all of it (planned spending is covered by
+    /// `PlannedMovementsTests`).
+    private let endOfNovember = date(2026, 11, 30, hour: 23)
+
     private let november: [ChartMovement] = [
         movement(.expense, 78_000, date(2026, 11, 1), category: .casa),
         movement(.expense, 20_000, date(2026, 11, 8), category: .cibo),
@@ -242,14 +246,14 @@ struct CategoryBreakdownTests {
     ]
 
     @Test func spendingIsGroupedByCategoryBiggestFirst() {
-        let slices = ChartData.categoryBreakdown(november, month: date(2026, 11, 15), currencyCode: "EUR", maxSlices: 10, calendar: rome)
+        let slices = ChartData.categoryBreakdown(november, month: date(2026, 11, 15), now: endOfNovember, currencyCode: "EUR", maxSlices: 10, calendar: rome)
 
         #expect(slices.map(\.category) == [.casa, .cibo, .trasporti, .svago, .shopping, .salute, .altro, .abbonamenti])
         #expect(slices.map(\.cents) == [78_000, 25_000, 3_000, 2_000, 1_500, 1_000, 500, 400])
     }
 
     @Test func theSmallestCategoriesAreFoldedIntoOther() {
-        let slices = ChartData.categoryBreakdown(november, month: date(2026, 11, 15), currencyCode: "EUR", maxSlices: 6, calendar: rome)
+        let slices = ChartData.categoryBreakdown(november, month: date(2026, 11, 15), now: endOfNovember, currencyCode: "EUR", maxSlices: 6, calendar: rome)
 
         // Salute (1.000) + Altro (500) + Abbonamenti (400) become one "Altro" of 1.900.
         #expect(slices.map(\.category) == [.casa, .cibo, .trasporti, .svago, .altro, .shopping])
@@ -260,15 +264,15 @@ struct CategoryBreakdownTests {
         let spread = [
             spend(50_000, .altro), spend(40_000, .cibo), spend(30_000, .casa), spend(1_000, .svago), spend(500, .salute)
         ]
-        let slices = ChartData.categoryBreakdown(spread, month: date(2026, 11, 1), currencyCode: "EUR", maxSlices: 3, calendar: rome)
+        let slices = ChartData.categoryBreakdown(spread, month: date(2026, 11, 1), now: endOfNovember, currencyCode: "EUR", maxSlices: 3, calendar: rome)
 
         #expect(slices.filter { $0.category == .altro }.count == 1)
         #expect(slices.reduce(Int64(0)) { $0 + $1.cents } == 121_500)
     }
 
     @Test func aMonthWithoutSpendingHasNoSlices() {
-        #expect(ChartData.categoryBreakdown(november, month: date(2026, 9, 1), currencyCode: "EUR", calendar: rome).isEmpty)
-        #expect(ChartData.categoryBreakdown([], month: date(2026, 11, 1), currencyCode: "EUR", calendar: rome).isEmpty)
+        #expect(ChartData.categoryBreakdown(november, month: date(2026, 9, 1), now: endOfNovember, currencyCode: "EUR", calendar: rome).isEmpty)
+        #expect(ChartData.categoryBreakdown([], month: date(2026, 11, 1), now: endOfNovember, currencyCode: "EUR", calendar: rome).isEmpty)
     }
 
     @Test func percentsAreRoundedWholeNumbers() {
@@ -344,5 +348,53 @@ struct ChartsSnapshotTests {
         #expect(home.monthIncome.cents == flow.incomeCents)
         #expect(home.monthExpenses.cents == flow.expenseCents)
         #expect(home.monthNet.cents == flow.incomeCents - flow.expenseCents)
+    }
+}
+
+/// A movement dated after today is only planned: it counts for nothing until its day comes, and all of today counts.
+struct PlannedMovementsTests {
+
+    @Test func onlyDaysAfterTodayAreFuture() {
+        #expect(!ChartData.isFuture(date(2026, 11, 28, hour: 23), now: now, calendar: rome)) // later today
+        #expect(!ChartData.isFuture(date(2026, 11, 28), now: now, calendar: rome)) // earlier today
+        #expect(!ChartData.isFuture(date(2026, 11, 27, hour: 23), now: now, calendar: rome)) // yesterday
+        #expect(ChartData.isFuture(date(2026, 11, 29), now: now, calendar: rome)) // tomorrow
+    }
+
+    @Test func aPlannedMovementDoesNotCountInTheMonthYet() {
+        let withPlanned = movements + [
+            movement(.expense, 8_000, date(2026, 11, 29)), // tomorrow: waits
+            movement(.expense, 1_000, date(2026, 11, 28, hour: 23)) // later today: counts
+        ]
+        let totals = ChartData.monthlyTotals(withPlanned, kind: .expense, currencyCode: "EUR", months: 1, now: now, calendar: rome)
+        // 5.000 + 7.000 already, plus today's 1.000.
+        #expect(totals.last?.cents == 13_000)
+    }
+
+    @Test func theBalanceHistoryEndsAtTodayAndNotAfter() {
+        let withPlanned = movements + [
+            movement(.expense, 8_000, date(2026, 11, 29)),
+            movement(.expense, 1_000, date(2026, 11, 28, hour: 23))
+        ]
+        let history = ChartData.balanceHistory(withPlanned, initialCents: 500_000, currencyCode: "EUR", months: 6, now: now, calendar: rome)
+        // 488.000 as before, minus today's 1.000; tomorrow's 8.000 is not taken yet.
+        #expect(history.last?.cents == 487_000)
+    }
+
+    @Test func thePlannedSpendingDoesNotShowInTheRingYet() {
+        let november = [
+            movement(.expense, 3_000, date(2026, 11, 10), category: .cibo),
+            movement(.expense, 9_000, date(2026, 11, 29), category: .casa)
+        ]
+        let slices = ChartData.categoryBreakdown(november, month: date(2026, 11, 15), now: now, currencyCode: "EUR", calendar: rome)
+        #expect(slices.map(\.category) == [.cibo])
+        #expect(slices.map(\.cents) == [3_000])
+    }
+
+    @Test func whenItsDayComesItCounts() {
+        let planned = [movement(.expense, 8_000, date(2026, 11, 29))]
+        let tomorrow = date(2026, 11, 29, hour: 9)
+        let totals = ChartData.monthlyTotals(planned, kind: .expense, currencyCode: "EUR", months: 1, now: tomorrow, calendar: rome)
+        #expect(totals.last?.cents == 8_000)
     }
 }

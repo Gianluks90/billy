@@ -85,11 +85,65 @@ struct MovementDraft {
     var repeatInterval = 1
     var hasEndDate = false
     var endDate: Date
+    /// When there is an end, it can be given as a date (`endDate`) or as how many payments are left
+    /// (`paymentCount`, this one included), which is what a bill or an installment plan usually says.
+    /// Either way only the END DATE is saved: the count is just a comfortable way to type it.
+    var endsByCount = false
+    var paymentCount = 3
     /// The user's explicit choice: write each payment down by itself when it falls due, or wait for them.
     /// New recurring payments start with it on; existing rules keep what they had.
     var autoBook = true
 
     var isRepeating: Bool { repeatFrequency != nil }
+
+    // MARK: How it ends
+
+    enum EndChoice: Hashable {
+        case never
+        case afterPayments
+        case onDate
+    }
+
+    /// What the form's "Finisce" picker shows. Switching keeps what the user had already said: from a date to a
+    /// count it becomes the number of payments up to that date, and the other way round the date of the last one.
+    var endChoice: EndChoice {
+        get { !hasEndDate ? .never : (endsByCount ? .afterPayments : .onDate) }
+        set { setEnd(newValue) }
+    }
+
+    mutating func setEnd(_ choice: EndChoice, calendar: Calendar = .current) {
+        switch choice {
+        case .never:
+            hasEndDate = false
+        case .afterPayments:
+            if hasEndDate, !endsByCount, let count = paymentsUntilEnd(calendar: calendar), count >= 1 { paymentCount = count }
+            hasEndDate = true
+            endsByCount = true
+        case .onDate:
+            if hasEndDate, endsByCount, let last = lastPaymentDate(calendar: calendar) { endDate = last }
+            hasEndDate = true
+            endsByCount = false
+        }
+    }
+
+    /// The date saved as the end: the one typed, or the date of the last payment when it is given as a count.
+    /// Nil when it never ends.
+    func resolvedEndDate(calendar: Calendar = .current) -> Date? {
+        guard hasEndDate else { return nil }
+        return endsByCount ? lastPaymentDate(calendar: calendar) : calendar.startOfDay(for: endDate)
+    }
+
+    /// The date of the last payment when the end is a count (this payment is the first one).
+    func lastPaymentDate(calendar: Calendar = .current) -> Date? {
+        schedule(calendar: calendar)?.dateOfPayment(paymentCount, from: date, calendar: calendar)
+    }
+
+    /// How many payments there are from this one to the end date, this one included.
+    func paymentsUntilEnd(calendar: Calendar = .current) -> Int? {
+        guard hasEndDate, let schedule = schedule(calendar: calendar) else { return nil }
+        let end = endsByCount ? (lastPaymentDate(calendar: calendar) ?? endDate) : endDate
+        return schedule.paymentCount(from: date, through: end, calendar: calendar)
+    }
 
     /// A new movement: an expense today, from the first account that counts as liquid, by the current person.
     init(household: Household, now: Date = .now, calendar: Calendar = .current) {
@@ -133,6 +187,16 @@ struct MovementDraft {
         autoBook = rule.autoBook
         hasEndDate = rule.endDate != nil
         endDate = rule.endDate ?? (calendar.date(byAdding: .year, value: 1, to: rule.nextDueDate ?? today) ?? today)
+        // An end that falls exactly on a payment reads best as "how many are left": show it that way.
+        // Any other end (or a finished rule) stays a date.
+        if let end = rule.endDate, let next = rule.nextDueDate {
+            let count = rule.schedule.paymentCount(from: next, through: end, calendar: calendar)
+            let last = rule.schedule.dateOfPayment(count, from: next, calendar: calendar)
+            if count >= 1, calendar.isDate(last, inSameDayAs: end) {
+                endsByCount = true
+                paymentCount = count
+            }
+        }
     }
 
     /// The schedule described by the repeat fields (nil for a one-off movement).
@@ -172,7 +236,8 @@ struct MovementDraft {
         }
         if isRepeating {
             guard kind != .transfer else { throw ValidationError.transfersCannotRepeat }
-            if hasEndDate, calendar.startOfDay(for: endDate) < calendar.startOfDay(for: date) {
+            // A count can't end before the start (the form keeps it at 1 or more); only a typed date can.
+            if hasEndDate, !endsByCount, calendar.startOfDay(for: endDate) < calendar.startOfDay(for: date) {
                 throw ValidationError.endBeforeStart
             }
         }
@@ -280,7 +345,7 @@ struct MovementDraft {
         rule.autoBook = autoBook
         rule.dayOfMonth = Int16(schedule.dayOfMonth)
         rule.nextDueDate = calendar.startOfDay(for: date)
-        rule.endDate = hasEndDate ? calendar.startOfDay(for: endDate) : nil
+        rule.endDate = resolvedEndDate(calendar: calendar)
         rule.household = household
     }
 

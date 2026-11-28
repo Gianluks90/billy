@@ -57,10 +57,19 @@ nonisolated enum ChartData {
         var id: CategoryCode { category }
     }
 
+    // MARK: What counts
+
+    /// A movement dated after today has not happened yet: it is planned, and it counts for nothing (not the balance,
+    /// not the month's totals, not the ring) until its day comes. All of today counts, whatever the time of day.
+    /// The ONE rule behind the Home total, the account balances and the charts, so they always agree.
+    static func isFuture(_ date: Date, now: Date, calendar: Calendar = .current) -> Bool {
+        calendar.startOfDay(for: date) > calendar.startOfDay(for: now)
+    }
+
     // MARK: Monthly totals
 
     /// Total of `kind` for each of the last `months` months (oldest first, the current month last).
-    /// Transfers are never spending: ask for `.expense` or `.income`.
+    /// Transfers are never spending: ask for `.expense` or `.income`. Planned (future) movements are not counted yet.
     static func monthlyTotals(
         _ movements: [ChartMovement],
         kind: MovementKind,
@@ -76,7 +85,7 @@ nonisolated enum ChartData {
             let start = calendar.date(byAdding: .month, value: -offset, to: currentStart) ?? currentStart
             let end = calendar.date(byAdding: .month, value: 1, to: start) ?? start
             let total = relevant
-                .filter { $0.date >= start && $0.date < end }
+                .filter { $0.date >= start && $0.date < end && !isFuture($0.date, now: now, calendar: calendar) }
                 .reduce(Int64(0)) { $0 + $1.cents }
             return MonthlyTotal(month: start, cents: total, isCurrent: offset == 0)
         }
@@ -114,9 +123,11 @@ nonisolated enum ChartData {
 
     /// Spending of the month of `month`, by category, biggest first. At most `maxSlices` slices: the smallest ones
     /// are folded into "Altro" so the ring stays readable. Categories with nothing spent are left out.
+    /// Planned (future) spending is not counted yet, so it needs to know what day it is: `now`.
     static func categoryBreakdown(
         _ movements: [ChartMovement],
         month: Date,
+        now: Date,
         currencyCode: String,
         maxSlices: Int = 6,
         calendar: Calendar = .current
@@ -126,7 +137,7 @@ nonisolated enum ChartData {
 
         var perCategory: [CategoryCode: Int64] = [:]
         for movement in movements where movement.kind == .expense && movement.currencyCode == currencyCode
-            && movement.date >= start && movement.date < end {
+            && movement.date >= start && movement.date < end && !isFuture(movement.date, now: now, calendar: calendar) {
             perCategory[movement.category, default: 0] += movement.cents
         }
 
@@ -180,9 +191,11 @@ nonisolated enum ChartData {
 
             let nextStart = calendar.date(byAdding: .month, value: 1, to: start) ?? start
             let isCurrent = offset == 0
-            let cutoff = isCurrent ? now : nextStart.addingTimeInterval(-1)
+            // Up to the end of the month, but never what is still planned: so the current month ends at today,
+            // all of it, and the last point is the same number as the Home total.
+            let cutoff = nextStart.addingTimeInterval(-1)
             let balance = relevant
-                .filter { $0.date <= cutoff }
+                .filter { $0.date <= cutoff && !isFuture($0.date, now: now, calendar: calendar) }
                 .reduce(initialCents) { $0 + $1.kind.sign * $1.cents }
             // The last day of the month at the start of the day, or today.
             let pointDate = isCurrent ? now : (calendar.date(byAdding: .day, value: -1, to: nextStart) ?? start)

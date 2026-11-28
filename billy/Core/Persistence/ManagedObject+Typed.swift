@@ -20,18 +20,27 @@ extension Account {
         set { initialBalanceCents = newValue.cents; currencyCode = newValue.currencyCode }
     }
 
-    /// Initial balance plus everything that moved through this account: expenses go out, income comes in,
-    /// transfers leave the source account (`account`) and arrive in the destination one.
-    var balance: Money {
+    /// The balance today: see `balance(asOf:calendar:)`.
+    var balance: Money { balance(asOf: .now) }
+
+    /// Initial balance plus everything that has moved through this account up to `now`: expenses go out, income comes
+    /// in, transfers leave the source account (`account`) and arrive in the destination one.
+    /// A movement dated after today is only planned: it doesn't count until its day (see `ChartData.isFuture`).
+    /// A movement with no date counts, as it always did.
+    func balance(asOf now: Date, calendar: Calendar = .current) -> Money {
+        func happened(_ movement: Movement) -> Bool {
+            movement.date.map { !ChartData.isFuture($0, now: now, calendar: calendar) } ?? true
+        }
+
         var cents = initialBalanceCents
-        for movement in (outgoingMovements as? Set<Movement>) ?? [] {
+        for movement in (outgoingMovements as? Set<Movement>) ?? [] where happened(movement) {
             switch movement.kind {
             case .expense: cents -= movement.amountCents
             case .income: cents += movement.amountCents
             case .transfer: cents -= movement.amountCents
             }
         }
-        for movement in (incomingMovements as? Set<Movement>) ?? [] where movement.kind == .transfer {
+        for movement in (incomingMovements as? Set<Movement>) ?? [] where movement.kind == .transfer && happened(movement) {
             cents += movement.amountCents
         }
         return Money(cents: cents, currencyCode: currencyCode ?? Money.defaultCurrencyCode)
@@ -52,6 +61,12 @@ extension Movement {
     /// Positive amount in the currency of the source account.
     var amount: Money {
         Money(cents: amountCents, currencyCode: account?.currencyCode ?? Money.defaultCurrencyCode)
+    }
+
+    /// Dated after today: planned, not happened yet, so it counts for nothing (see `ChartData.isFuture`).
+    /// A movement with no date is not planned.
+    func isPlanned(asOf now: Date = .now, calendar: Calendar = .current) -> Bool {
+        date.map { ChartData.isFuture($0, now: now, calendar: calendar) } ?? false
     }
 
     /// Effect on the overall balance: negative for expenses, positive for income, zero for transfers.

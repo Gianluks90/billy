@@ -88,7 +88,7 @@ struct HomeSnapshot: Equatable {
         let baseCurrency = accounts.first?.currencyCode ?? Money.defaultCurrencyCode
         let totalCents = accounts
             .filter { ($0.currencyCode ?? Money.defaultCurrencyCode) == baseCurrency }
-            .reduce(Int64(0)) { $0 + $1.balance.cents }
+            .reduce(Int64(0)) { $0 + $1.balance(asOf: now, calendar: calendar).cents }
         total = Money(cents: totalCents, currencyCode: baseCurrency)
 
         // Next expense due. A late one counts too (negative days): it is exactly what the user must not miss,

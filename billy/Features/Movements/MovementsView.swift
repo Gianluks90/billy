@@ -9,8 +9,10 @@ import SwiftUI
 /// The Movements tab: the list grouped by day, with an account filter, quick add and account management.
 ///
 /// Layout: a `NavigationStack` with the list.
-/// - iPhone (compact width): tapping a row pushes the detail.
-/// - iPad and Mac (regular width): the detail sits at the side, in the native `.inspector` panel.
+/// - iPhone (compact width) and Mac: tapping a row pushes the detail, with the back button. On the Mac the
+///   window can be narrow, and a side panel would leave the list a sliver (see the step 6a screenshot).
+/// - iPad (regular width): the detail sits at the side, in the native `.inspector` panel. When the window
+///   gets narrow (split view, Stage Manager) the size class becomes compact and it switches to push by itself.
 ///
 /// It is NOT a `NavigationSplitView` on purpose: this tab already lives inside the app's own sidebar
 /// (`TabView` + `.sidebarAdaptable`), and on Mac a split view nested there merges with the outer one and shifts
@@ -30,12 +32,14 @@ struct MovementsView: View {
 
     @Environment(\.managedObjectContext) private var context
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.locale) private var locale
 
     private enum Sheet: Identifiable {
         case newMovement
         case editMovement(Movement)
         case accounts
         case recurrences
+        case planned
 
         var id: String {
             switch self {
@@ -43,13 +47,14 @@ struct MovementsView: View {
             case .editMovement(let movement): movement.objectID.uriRepresentation().absoluteString
             case .accounts: "accounts"
             case .recurrences: "recurrences"
+            case .planned: "planned"
             }
         }
     }
 
-    /// The movement shown in the side panel (regular width).
+    /// The movement shown in the side panel (iPad, regular width).
     @State private var selection: NSManagedObjectID?
-    /// The pushed screens (compact width).
+    /// The pushed screens (iPhone and Mac).
     @State private var path: [NSManagedObjectID] = []
     @State private var accountFilter: Account?
     @State private var sheet: Sheet?
@@ -57,8 +62,15 @@ struct MovementsView: View {
     /// Bumped after each successful save: drives the haptic confirmation.
     @State private var savedCount = 0
 
-    /// Regular width, and always on Mac (where the size class is nil): detail at the side.
-    private var showsSideDetail: Bool { horizontalSizeClass != .compact }
+    /// Regular width on iPad: detail at the side. Never on Mac (there the size class is nil, so it would be
+    /// always on, even in a narrow window): the detail is pushed instead.
+    private var showsSideDetail: Bool {
+        #if os(macOS)
+        false
+        #else
+        horizontalSizeClass != .compact
+        #endif
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -84,6 +96,8 @@ struct MovementsView: View {
                     AccountsView(household: household, onChanged: { savedCount += 1 })
                 case .recurrences:
                     RecurrencesView(household: household, onChanged: { savedCount += 1 })
+                case .planned:
+                    PlannedMovementsView(household: household, account: accountFilter, onChanged: { savedCount += 1 })
                 }
             }
         }
@@ -131,7 +145,8 @@ struct MovementsView: View {
     /// The list is always there once there is an account, even with no movements: the entries to accounts and
     /// recurring payments at the top must stay reachable.
     private var list: some View {
-        List(selection: $selection) {
+        // Selection only drives the side panel: when rows push (iPhone, Mac) it must stay out of the way.
+        List(selection: showsSideDetail ? $selection : nil) {
             Section {
                 ManageRow(
                     symbolName: AccountKind.bank.symbolName,
@@ -147,10 +162,20 @@ struct MovementsView: View {
                     subtitle: recurrencesSubtitle,
                     badge: dueRecurrenceCount
                 ) { sheet = .recurrences }
+                // Only while there is something planned: a single one-off in the future is not a recurrence.
+                if !plannedMovements.isEmpty {
+                    ManageRow(
+                        symbolName: "calendar.badge.clock",
+                        tint: CategoryCode.altro.tintRGB,
+                        title: "Programmati",
+                        subtitle: plannedSubtitle,
+                        badge: 0
+                    ) { sheet = .planned }
+                }
             }
             .listRowBackground(Palette.card)
 
-            if filteredMovements.isEmpty {
+            if happenedMovements.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
                         Label("Nessun movimento", systemImage: "list.bullet")
@@ -277,10 +302,32 @@ struct MovementsView: View {
         return movements.filter { $0.account == accountFilter || $0.destinationAccount == accountFilter }
     }
 
-    /// The movements grouped by calendar day, newest first (they already come sorted by date).
+    /// What has happened up to today: the day list. Planned movements live in their own "Programmati" screen.
+    private var happenedMovements: [Movement] {
+        filteredMovements.filter { !$0.isPlanned() }
+    }
+
+    /// Dated after today, nearest first.
+    private var plannedMovements: [Movement] {
+        filteredMovements
+            .filter { $0.isPlanned() }
+            .sorted { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
+    }
+
+    /// "1 movimento, il 2 dicembre" / "3 movimenti, il prossimo il 2 dicembre".
+    private var plannedSubtitle: LocalizedStringResource {
+        let planned = plannedMovements
+        let next = planned.first?.date?.formatted(.dateTime.day().month(.wide).locale(locale)) ?? ""
+        switch planned.count {
+        case 1: return "1 movimento, il \(next)"
+        case let count: return "\(count) movimenti, il prossimo il \(next)"
+        }
+    }
+
+    /// The movements that have happened, grouped by calendar day, newest first (they already come sorted by date).
     private var daySections: [DaySection] {
         let calendar = Calendar.current
-        let grouped = Dictionary(grouping: filteredMovements) { calendar.startOfDay(for: $0.date ?? .distantPast) }
+        let grouped = Dictionary(grouping: happenedMovements) { calendar.startOfDay(for: $0.date ?? .distantPast) }
         return grouped
             .map { DaySection(day: $0.key, movements: $0.value) }
             .sorted { $0.day > $1.day }

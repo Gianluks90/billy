@@ -243,9 +243,20 @@ private struct RuleRow: View {
         case 1: String(localized: "Scade domani")
         default: String(localized: "Scade tra \(days) giorni")
         }
+        // A rule with an end says how many payments are left, this one included.
+        let left = remainingPayments.map { count in
+            " · " + (count == 1 ? String(localized: "Ultimo pagamento") : String(localized: "Ancora \(count) pagamenti"))
+        } ?? ""
         // Automatic payments say so: they write themselves down on the due date.
         let automatic = rule.autoBook ? " · \(String(localized: "Automatica"))" : ""
-        return "\(summary) · \(status)\(automatic)"
+        return "\(summary) · \(status)\(left)\(automatic)"
+    }
+
+    /// How many payments are left up to the end date (the next one included); nil if it never ends.
+    private var remainingPayments: Int? {
+        guard let next = rule.nextDueDate, let end = rule.endDate else { return nil }
+        let count = rule.schedule.paymentCount(from: next, through: end)
+        return count >= 1 ? count : nil
     }
 }
 

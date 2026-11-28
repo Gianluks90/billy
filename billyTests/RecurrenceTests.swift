@@ -504,6 +504,85 @@ struct RepeatingMovementDraftTests {
         #expect(throws: Never.self) { try draft.validated(locale: italian, calendar: rome) }
     }
 
+    // MARK: How it ends
+
+    @Test func anEndGivenAsACountSavesTheDateOfTheLastPayment() throws {
+        defer { context.rollback() }
+        var draft = try draft(on: date(2026, 12, 5))
+        draft.setEnd(.afterPayments, calendar: rome)
+        draft.paymentCount = 3
+
+        let committed = try draft.commit(.newItem, in: try household(), context: context, locale: italian, now: now, calendar: rome)
+
+        // Dec 5 is the first, then Jan 5, then Feb 5: only the DATE is saved.
+        #expect(committed.rule?.nextDueDate == date(2026, 12, 5))
+        #expect(committed.rule?.endDate == date(2027, 2, 5))
+    }
+
+    @Test func aCountOfOneIsASinglePayment() throws {
+        // The last installment of a purchase: one payment, with its reminder and its automatic booking.
+        defer { context.rollback() }
+        var draft = try draft(on: date(2026, 12, 5))
+        draft.setEnd(.afterPayments, calendar: rome)
+        draft.paymentCount = 1
+
+        let committed = try draft.commit(.newItem, in: try household(), context: context, locale: italian, now: now, calendar: rome)
+        #expect(committed.rule?.endDate == date(2026, 12, 5))
+        #expect(committed.rule?.isFinished == false) // not paid yet
+
+        // On the day it is written down by itself and the rule is over.
+        let rule = try #require(committed.rule)
+        let booked = try RecurrenceBooking.bookDueAutomatically(in: context, now: date(2026, 12, 5, hour: 9), calendar: rome)
+        #expect(booked.contains { $0.recurringRule == rule })
+        #expect(rule.isFinished)
+    }
+
+    @Test func switchingBetweenADateAndACountKeepsTheMeaning() throws {
+        var draft = try draft(on: date(2026, 11, 28))
+        draft.setEnd(.onDate, calendar: rome)
+        draft.endDate = date(2027, 1, 28)
+        #expect(draft.paymentsUntilEnd(calendar: rome) == 3) // Nov 28, Dec 28, Jan 28
+
+        draft.setEnd(.afterPayments, calendar: rome)
+        #expect(draft.endChoice == .afterPayments)
+        #expect(draft.paymentCount == 3)
+        #expect(draft.lastPaymentDate(calendar: rome) == date(2027, 1, 28))
+
+        draft.paymentCount = 5
+        draft.setEnd(.onDate, calendar: rome)
+        #expect(draft.endDate == date(2027, 3, 28))
+
+        draft.setEnd(.never, calendar: rome)
+        #expect(draft.resolvedEndDate(calendar: rome) == nil)
+    }
+
+    @Test func aCountNeverFailsValidationAndAClampedCountStillWorks() throws {
+        var draft = try draft(on: date(2026, 11, 28))
+        draft.setEnd(.afterPayments, calendar: rome)
+        // The stepper keeps it at 1 or more, but the maths survives anything.
+        draft.paymentCount = 0
+        #expect(draft.lastPaymentDate(calendar: rome) == date(2026, 11, 28))
+        draft.paymentCount = 1_000_000
+        #expect(draft.lastPaymentDate(calendar: rome) != nil)
+        #expect(throws: Never.self) { try draft.validated(locale: italian, calendar: rome) }
+    }
+
+    @Test func editingARuleThatEndsOnAPaymentShowsHowManyAreLeft() throws {
+        defer { context.rollback() }
+        let rent = try rule(named: "Affitto")
+        let next = try #require(rent.nextDueDate)
+
+        rent.endDate = rent.schedule.dateOfPayment(4, from: next, calendar: rome)
+        var draft = MovementDraft(rule: rent, locale: italian, calendar: rome)
+        #expect(draft.endChoice == .afterPayments)
+        #expect(draft.paymentCount == 4)
+
+        // An end that is not one of the payments stays a date.
+        rent.endDate = rent.schedule.dateOfPayment(4, from: next, calendar: rome).addingTimeInterval(3 * 86_400)
+        draft = MovementDraft(rule: rent, locale: italian, calendar: rome)
+        #expect(draft.endChoice == .onDate)
+    }
+
     @Test func aRuleIsNamedAfterTheNoteThenTheSubcategoryThenTheCategory() throws {
         var draft = try draft(on: now)
         #expect(draft.ruleName() == "Palestra")
@@ -952,5 +1031,51 @@ struct AutomaticBookingTests {
         let nextDue = try #require(HomeSnapshot(household: household).nextDue)
         #expect(nextDue.name == "Affitto")
         #expect(nextDue.daysUntil == -2)
+    }
+}
+
+/// How many payments fall up to a date, and on which date the nth one falls.
+struct PaymentCountTests {
+    private let monthly = RecurrenceSchedule(frequency: .monthly, interval: 1, dayOfMonth: 28)
+
+    @Test func countsFromTheStartThroughTheEndBothIncluded() {
+        #expect(monthly.paymentCount(from: date(2026, 11, 28), through: date(2027, 1, 28), calendar: rome) == 3)
+        #expect(monthly.paymentCount(from: date(2026, 11, 28), through: date(2027, 1, 27), calendar: rome) == 2)
+        #expect(monthly.paymentCount(from: date(2026, 11, 28), through: date(2026, 11, 28), calendar: rome) == 1)
+        #expect(monthly.paymentCount(from: date(2026, 11, 28), through: date(2026, 11, 27), calendar: rome) == 0)
+    }
+
+    @Test func theTimeOfDayOfTheEndDoesNotMatter() {
+        #expect(monthly.paymentCount(from: date(2026, 11, 28), through: date(2027, 1, 28, hour: 23), calendar: rome) == 3)
+    }
+
+    @Test func theNthPaymentFallsWhereTheScheduleSays() {
+        #expect(monthly.dateOfPayment(1, from: date(2026, 11, 28), calendar: rome) == date(2026, 11, 28))
+        #expect(monthly.dateOfPayment(3, from: date(2026, 11, 28), calendar: rome) == date(2027, 1, 28))
+        // Never before the start, whatever number is asked.
+        #expect(monthly.dateOfPayment(0, from: date(2026, 11, 28), calendar: rome) == date(2026, 11, 28))
+        #expect(monthly.dateOfPayment(-4, from: date(2026, 11, 28), calendar: rome) == date(2026, 11, 28))
+
+        let weekly = RecurrenceSchedule(frequency: .weekly, interval: 2, dayOfMonth: 1)
+        #expect(weekly.dateOfPayment(3, from: date(2026, 11, 28), calendar: rome) == date(2026, 12, 26))
+    }
+
+    @Test func theEndOfMonthStillComesBackAfterAShortMonth() {
+        let thirtyFirst = RecurrenceSchedule(frequency: .monthly, interval: 1, dayOfMonth: 31)
+        #expect(thirtyFirst.dateOfPayment(2, from: date(2027, 1, 31), calendar: rome) == date(2027, 2, 28))
+        #expect(thirtyFirst.dateOfPayment(3, from: date(2027, 1, 31), calendar: rome) == date(2027, 3, 31))
+        #expect(thirtyFirst.paymentCount(from: date(2027, 1, 31), through: date(2027, 3, 31), calendar: rome) == 3)
+    }
+
+    @Test func countingAndDatingAreInverse() {
+        for number in 1...24 {
+            let last = monthly.dateOfPayment(number, from: date(2026, 11, 28), calendar: rome)
+            #expect(monthly.paymentCount(from: date(2026, 11, 28), through: last, calendar: rome) == number)
+        }
+    }
+
+    @Test func aHugeNumberIsCappedInsteadOfLooping() {
+        let last = monthly.dateOfPayment(Int.max, from: date(2026, 11, 28), calendar: rome)
+        #expect(monthly.paymentCount(from: date(2026, 11, 28), through: last, calendar: rome) == RecurrenceSchedule.maxPayments)
     }
 }

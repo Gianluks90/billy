@@ -212,10 +212,12 @@ struct MovementForm: View {
                 Stepper(value: $draft.repeatInterval, in: 1...60) {
                     Text(schedule.summary)
                 }
-                Toggle("Ha una data di fine", isOn: $draft.hasEndDate)
-                if draft.hasEndDate {
-                    DatePicker("Ultima scadenza", selection: $draft.endDate, in: draft.date..., displayedComponents: .date)
+                Picker("Finisce", selection: $draft.endChoice) {
+                    Text("Mai").tag(MovementDraft.EndChoice.never)
+                    Text("Dopo un numero di pagamenti").tag(MovementDraft.EndChoice.afterPayments)
+                    Text("In una data").tag(MovementDraft.EndChoice.onDate)
                 }
+                endRows
                 // An explicit choice, with what it means written right below.
                 Toggle("Registra in automatico alla scadenza", isOn: $draft.autoBook)
             }
@@ -237,6 +239,37 @@ struct MovementForm: View {
                 }
             }
         }
+    }
+
+    /// The rows that depend on how it ends. Whichever way it is given, the other one is shown too: how many payments
+    /// are left, or the date of the last, so there is nothing to look up elsewhere.
+    @ViewBuilder
+    private var endRows: some View {
+        switch draft.endChoice {
+        case .never:
+            EmptyView()
+        case .afterPayments:
+            Stepper(value: $draft.paymentCount, in: 1...RecurrenceSchedule.maxPayments) {
+                Text(paymentsLabel(draft.paymentCount))
+            }
+            if let last = draft.lastPaymentDate() {
+                LabeledContent("L'ultimo è il") {
+                    Text(last, format: .dateTime.day().month(.wide).year())
+                }
+            }
+        case .onDate:
+            DatePicker("Ultima scadenza", selection: $draft.endDate, in: draft.date..., displayedComponents: .date)
+            if let count = draft.paymentsUntilEnd(), count >= 1 {
+                LabeledContent("Pagamenti") {
+                    Text(paymentsLabel(count))
+                }
+            }
+        }
+    }
+
+    // Typed as LocalizedStringKey so the literals are translatable (a ternary of literals would become a plain String).
+    private func paymentsLabel(_ count: Int) -> LocalizedStringKey {
+        count == 1 ? "Solo questo" : "\(count) pagamenti, questo compreso"
     }
 
     // MARK: Modes and labels
