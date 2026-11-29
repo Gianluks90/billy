@@ -219,36 +219,62 @@ struct SettingsView: View {
         Section {
             Toggle("Sincronizza con iCloud", isOn: syncBinding)
                 .disabled(!syncUnlocked)
-            LabeledContent("Account iCloud") { iCloudStatusLabel }
+            LabeledContent("Account iCloud") {
+                iCloudStatusText
+                    // The symbol is part of the text: VoiceOver should just say the words.
+                    .accessibilityLabel(Text(verbatim: iCloudStatusTitle))
+            }
         } header: {
             Text("I tuoi dati")
         } footer: {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(syncFooter)
-                if requested != activeMode, syncUnlocked || requested == .local {
-                    Text("Il cambiamento vale dalla prossima apertura di Billy.")
-                }
-                // Only when the user actually wants the sync: otherwise "not signed in" is just information.
-                if requested == .iCloud, syncUnlocked, let note = iCloudNote {
-                    Text(note)
-                    Text("Intanto i dati restano su questo dispositivo, e si sincronizzeranno appena iCloud sarà disponibile.")
-                }
-            }
+            dataFooter
         }
         .listRowBackground(Palette.card)
     }
 
-    /// Words and a symbol, never just a color.
-    @ViewBuilder
-    private var iCloudStatusLabel: some View {
-        switch iCloudStatus {
-        case .checking: ProgressView().controlSize(.small)
-        case .available: Label("Connesso", systemImage: "checkmark.icloud")
-        case .noAccount: Label("Non connesso", systemImage: "icloud.slash")
-        case .restricted: Label("Limitato", systemImage: "lock.icloud")
-        case .temporarilyUnavailable: Label("Non disponibile ora", systemImage: "exclamationmark.icloud")
-        case .unknown: Label("Non so", systemImage: "questionmark.circle")
+    /// The footer of the data section: the paragraphs that apply, as ONE `Text`. A stack of texts in a section
+    /// footer made the card grow with empty space under its rows (seen on the iPhone).
+    private var dataFooter: Text {
+        var paragraphs: [Text] = [Text(syncFooter)]
+        if requested != activeMode, syncUnlocked || requested == .local {
+            paragraphs.append(Text("Il cambiamento vale dalla prossima apertura di Billy."))
         }
+        // Only when the user actually wants the sync: otherwise "not signed in" is just information.
+        if requested == .iCloud, syncUnlocked, let note = iCloudNote {
+            paragraphs.append(Text(note))
+            paragraphs.append(Text("Intanto i dati restano su questo dispositivo, e si sincronizzeranno appena iCloud sarà disponibile."))
+        }
+        return paragraphs.dropFirst().reduce(paragraphs[0]) { Text("\($0)\n\n\($1)") }
+    }
+
+    /// The status in words, and a symbol next to them: never just a color.
+    private var iCloudStatusTitle: String {
+        switch iCloudStatus {
+        case .checking: String(localized: "Controllo…")
+        case .available: String(localized: "Connesso")
+        case .noAccount: String(localized: "Non connesso")
+        case .restricted: String(localized: "Limitato")
+        case .temporarilyUnavailable: String(localized: "Non disponibile ora")
+        case .unknown: String(localized: "Non so")
+        }
+    }
+
+    private var iCloudStatusSymbol: String? {
+        switch iCloudStatus {
+        case .checking: nil
+        case .available: "checkmark.icloud"
+        case .noAccount: "icloud.slash"
+        case .restricted: "lock.icloud"
+        case .temporarilyUnavailable: "exclamationmark.icloud"
+        case .unknown: "questionmark.circle"
+        }
+    }
+
+    /// Symbol and words as ONE `Text`. A `Label` (or a spinner) inside a `LabeledContent` made this row about
+    /// 180 pt tall on the iPhone, with empty space under the text: a plain `Text`, like the plan row, doesn't.
+    private var iCloudStatusText: Text {
+        guard let symbol = iCloudStatusSymbol else { return Text(verbatim: iCloudStatusTitle) }
+        return Text("\(Image(systemName: symbol)) \(iCloudStatusTitle)")
     }
 
     // Typed as LocalizedStringKey so the literals are translatable (a switch of literals would become plain Strings).
