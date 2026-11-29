@@ -30,6 +30,7 @@ struct HomeView: View {
     @AppStorage(OnboardingProgress.inProgressKey) private var onboardingInProgress = false
 
     @State private var showsRecurrences = false
+    @State private var showsPlanned = false
 
     var body: some View {
         // Reading the results makes the dependency explicit: any insert, delete or edit re-evaluates the Home.
@@ -41,6 +42,7 @@ struct HomeView: View {
                 HomeContent(
                     snapshot: HomeSnapshot(household: household),
                     onShowRecurrences: { showsRecurrences = true },
+                    onShowPlanned: { showsPlanned = true },
                     onShowCharts: onShowCharts
                 )
             } else {
@@ -52,6 +54,12 @@ struct HomeView: View {
         .sheet(isPresented: $showsRecurrences) {
             if let household = households.first {
                 RecurrencesView(household: household)
+            }
+        }
+        // A planned movement in "In arrivo" opens the same screen as the Programmati row of the Movimenti tab.
+        .sheet(isPresented: $showsPlanned) {
+            if let household = households.first {
+                PlannedMovementsView(household: household)
             }
         }
     }

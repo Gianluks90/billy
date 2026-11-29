@@ -13,6 +13,8 @@ struct HomeContent: View {
     let snapshot: HomeSnapshot
     /// Called when the user taps the next payment: the Home opens the recurring payments.
     var onShowRecurrences: () -> Void = {}
+    /// Called when the user taps a planned movement in "In arrivo": the Home opens the Programmati.
+    var onShowPlanned: () -> Void = {}
     /// Called when the user taps "Questo mese": the app opens the Charts tab.
     var onShowCharts: () -> Void = {}
 
@@ -49,7 +51,8 @@ struct HomeContent: View {
                         total: snapshot.total,
                         accountCount: snapshot.accountCount,
                         nextDue: snapshot.nextDue,
-                        onShowRecurrences: onShowRecurrences
+                        onShowRecurrences: onShowRecurrences,
+                        onShowPlanned: onShowPlanned
                     )
 
                     // Income and spending so far this month: the overall picture, and the way into the charts.
@@ -81,13 +84,48 @@ struct HomeContent: View {
     }
 
     /// One localizable string with the figures between `**`, so translators can reorder the words.
+    /// Four cases: the pay cycle (adds up or not), waiting for the pay to be written down, or no main income (the
+    /// accounts up to the end of the month).
     private var sentence: String {
+        let name = snapshot.userName
+        let short = snapshot.leftInPeriod.cents < 0
+        let missing = Money(cents: -snapshot.leftInPeriod.cents, currencyCode: snapshot.leftInPeriod.currencyCode)
+            .formattedCompact(locale: locale)
         let spend = snapshot.spendToday.formattedCompact(locale: locale)
-        let left = snapshot.leftThisMonth.formattedCompact(locale: locale)
-        if snapshot.userName.isEmpty {
-            return String(localized: "Tutto a posto. Oggi puoi spendere fino a **\(spend)** e a fine mese ti restano **\(left)**.", comment: "Home sentence. The two bold figures are today's budget and what is left at the end of the month.")
+        let left = snapshot.leftInPeriod.formattedCompact(locale: locale)
+
+        switch snapshot.period {
+        case .waitingForPay:
+            if name.isEmpty {
+                return String(localized: "La paga di questo mese non è ancora registrata. Appena arriva, ti dico quanto ti avanza.", comment: "Home sentence while the pay is due and not written down yet.")
+            }
+            return String(localized: "Ciao \(name), la paga di questo mese non è ancora registrata. Appena arriva, ti dico quanto ti avanza.", comment: "Home sentence while the pay is due and not written down yet. The first value is the user's name.")
+
+        case .untilPayDay(let payDay):
+            let day = payDay.formatted(Date.FormatStyle().day().month(.wide).locale(locale))
+            if short {
+                if name.isEmpty {
+                    return String(localized: "Occhio: con quello che è già previsto, per arrivare al \(day) mancano **\(missing)**. Per oggi meglio andarci piano.", comment: "Home sentence when the pay does not last until the next pay day. First the next pay day (a date), then the bold figure: how much is missing.")
+                }
+                return String(localized: "Occhio, \(name): con quello che è già previsto, per arrivare al \(day) mancano **\(missing)**. Per oggi meglio andarci piano.", comment: "Home sentence when the pay does not last until the next pay day. The user's name, then the next pay day (a date), then the bold figure: how much is missing.")
+            }
+            if name.isEmpty {
+                return String(localized: "Tutto a posto. Oggi puoi spendere fino a **\(spend)** e dello stipendio ti restano **\(left)** fino al \(day).", comment: "Home sentence. The bold figures are today's budget and what is left of the pay; then the next pay day (a date).")
+            }
+            return String(localized: "Tutto a posto, \(name). Oggi puoi spendere fino a **\(spend)** e dello stipendio ti restano **\(left)** fino al \(day).", comment: "Home sentence. The user's name, then today's budget and what is left of the pay (bold), then the next pay day (a date).")
+
+        case .untilEndOfMonth:
+            if short {
+                if name.isEmpty {
+                    return String(localized: "Occhio: con quello che è già previsto, a fine mese mancano **\(missing)**. Per oggi meglio andarci piano.", comment: "Home sentence when the month does not add up. The bold figure is how much is missing at the end of the month.")
+                }
+                return String(localized: "Occhio, \(name): con quello che è già previsto, a fine mese mancano **\(missing)**. Per oggi meglio andarci piano.", comment: "Home sentence when the month does not add up. First is the user's name, then the bold figure: how much is missing at the end of the month.")
+            }
+            if name.isEmpty {
+                return String(localized: "Tutto a posto. Oggi puoi spendere fino a **\(spend)** e a fine mese ti restano **\(left)**.", comment: "Home sentence. The two bold figures are today's budget and what is left at the end of the month.")
+            }
+            return String(localized: "Tutto a posto, \(name). Oggi puoi spendere fino a **\(spend)** e a fine mese ti restano **\(left)**.", comment: "Home sentence. First is the user's name, then today's budget and what is left at the end of the month (the two figures between ** are highlighted).")
         }
-        return String(localized: "Tutto a posto, \(snapshot.userName). Oggi puoi spendere fino a **\(spend)** e a fine mese ti restano **\(left)**.", comment: "Home sentence. First is the user's name, then today's budget and what is left at the end of the month (the two figures between ** are highlighted).")
     }
 }
 
@@ -120,6 +158,7 @@ private struct HomeStats: View {
     let accountCount: Int
     let nextDue: HomeSnapshot.NextDue?
     let onShowRecurrences: () -> Void
+    let onShowPlanned: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -132,7 +171,7 @@ private struct HomeStats: View {
             StatBlock(label: "Totale", value: total, caption: "su \(accountCount) conti")
             if let nextDue {
                 // The way into the recurring payments. A late one changes the label: it is waiting for an answer.
-                Button(action: onShowRecurrences) {
+                Button(action: nextDue.source == .planned ? onShowPlanned : onShowRecurrences) {
                     StatBlock(
                         label: label(for: nextDue),
                         value: nextDue.amount,
@@ -142,7 +181,7 @@ private struct HomeStats: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Apre le ricorrenze")
+                .accessibilityHint(nextDue.source == .planned ? "Apre i movimenti programmati" : "Apre le ricorrenze")
             }
         }
     }

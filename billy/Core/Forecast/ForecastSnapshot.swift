@@ -9,6 +9,12 @@ import CoreData
 import Foundation
 
 enum ForecastSnapshot {
+    /// Liquid accounts: in the base currency and not savings.
+    static func isLiquid(_ account: Account?, baseCurrency: String) -> Bool {
+        guard let account else { return false }
+        return !account.isSavings && (account.currencyCode ?? Money.defaultCurrencyCode) == baseCurrency
+    }
+
     /// What the forecast needs to know about the household today.
     ///
     /// "Liquid" accounts are the ones in the base currency that are not savings: their sum is the starting balance,
@@ -16,10 +22,7 @@ enum ForecastSnapshot {
     /// savings account moves liquid money out or in.
     static func input(for household: Household, now: Date = .now, calendar: Calendar = .current) -> ForecastInput {
         let baseCurrency = household.baseCurrencyCode
-        func isLiquid(_ account: Account?) -> Bool {
-            guard let account else { return false }
-            return !account.isSavings && (account.currencyCode ?? Money.defaultCurrencyCode) == baseCurrency
-        }
+        func isLiquid(_ account: Account?) -> Bool { Self.isLiquid(account, baseCurrency: baseCurrency) }
 
         let movements = Array((household.movements as? Set<Movement>) ?? [])
 
@@ -89,5 +92,57 @@ enum ForecastSnapshot {
         for household: Household, months: Int, now: Date = .now, calendar: Calendar = .current
     ) -> ForecastResult {
         Forecast.run(input(for: household, now: now, calendar: calendar), from: now, months: months, calendar: calendar)
+    }
+}
+
+/// The pay cycle of the household, from Core Data.
+enum PayCycleSnapshot {
+    enum State: Equatable {
+        /// A cycle is running: from the last pay day to the next.
+        case running(PayCycle)
+        /// There is a main income but its pay day has come (or passed) and nobody wrote the pay down.
+        case waitingForPay
+        /// No main income with a date: no cycle.
+        case none
+    }
+
+    /// The main income: the biggest income rule that still has a pay day, on a liquid account.
+    static func mainIncome(of household: Household) -> RecurringRule? {
+        let baseCurrency = household.baseCurrencyCode
+        return ((household.recurringRules as? Set<RecurringRule>) ?? [])
+            .filter {
+                $0.kind == .income && $0.nextDueDate != nil && $0.amountCents > 0
+                    && ForecastSnapshot.isLiquid($0.account, baseCurrency: baseCurrency)
+            }
+            .min { ($1.amountCents, $0.name ?? "") < ($0.amountCents, $1.name ?? "") }
+    }
+
+    static func state(
+        for household: Household, now: Date = .now, cushionCents: Int64 = 0, calendar: Calendar = .current
+    ) -> State {
+        guard let rule = mainIncome(of: household), let nextPay = rule.nextDueDate else { return .none }
+        let baseCurrency = household.baseCurrencyCode
+
+        let registered = ((rule.movements as? Set<Movement>) ?? [])
+            .filter { !$0.isPlanned(asOf: now, calendar: calendar) }
+            .compactMap { movement in movement.date.map { PayRecord(date: $0, cents: movement.amountCents) } }
+        let spending = ((household.movements as? Set<Movement>) ?? [])
+            .compactMap { movement -> SpendingSample? in
+                guard
+                    movement.kind == .expense, ForecastSnapshot.isLiquid(movement.account, baseCurrency: baseCurrency),
+                    let date = movement.date, !movement.isPlanned(asOf: now, calendar: calendar)
+                else { return nil }
+                return SpendingSample(date: date, cents: movement.amountCents, isRecurringPayment: movement.recurringRule != nil)
+            }
+
+        let input = PayCycleInput(
+            usualPayCents: rule.amountCents, nextPayDate: nextPay, schedule: rule.schedule,
+            registeredPays: registered, spending: spending,
+            upcoming: ForecastSnapshot.input(for: household, now: now, calendar: calendar)
+        )
+        if let cycle = PayCycle.make(input, now: now, cushionCents: cushionCents, calendar: calendar) {
+            return .running(cycle)
+        }
+        return .waitingForPay
     }
 }

@@ -20,6 +20,14 @@ struct HomeSnapshot: Equatable {
         let amount: Money
         /// Days from today to the due date: 0 is today, negative means late.
         let daysUntil: Int
+        let source: Source
+
+        /// Where it comes from decides which screen a tap opens.
+        enum Source: Equatable {
+            case recurrence
+            /// A single movement dated in the future (the "Programmati").
+            case planned
+        }
     }
 
     struct GoalProgress: Equatable {
@@ -42,10 +50,21 @@ struct HomeSnapshot: Equatable {
 
     let userName: String
     let people: [PersonBadge]
-    /// How much can be spent today. PLACEHOLDER until the Forecast engine exists (roadmap step 7).
+    /// What the two figures of the sentence are about.
+    enum Period: Equatable {
+        /// The pay cycle (`PayCycle`): what is left of the pay up to the next pay day.
+        case untilPayDay(Date)
+        /// There is a main income, but the pay is due and not written down yet: no figures until it is.
+        case waitingForPay
+        /// No main income with a date: what the accounts leave up to the end of the month (`MonthBudget`).
+        case untilEndOfMonth
+    }
+
+    let period: Period
+    /// How much can be spent today.
     let spendToday: Money
-    /// What is left at the end of the month. PLACEHOLDER until the Forecast engine exists (roadmap step 7).
-    let leftThisMonth: Money
+    /// What is left up to the end of the period. Negative when it does not add up.
+    let leftInPeriod: Money
     let total: Money
     let accountCount: Int
     let nextDue: NextDue?
@@ -64,12 +83,8 @@ struct HomeSnapshot: Equatable {
         household: Household,
         now: Date = .now,
         calendar: Calendar = .current,
-        spendToday: Money = Money(cents: 4_200),
-        leftThisMonth: Money = Money(cents: 51_600)
+        cushionCents: Int64 = 0
     ) {
-        self.spendToday = spendToday
-        self.leftThisMonth = leftThisMonth
-
         // People. TODO(step 6): "who am I" comes from the CloudKit user record; for now the first by name.
         let sortedPeople = ((household.people as? Set<Person>) ?? []).sorted { ($0.name ?? "") < ($1.name ?? "") }
         people = sortedPeople.map {
@@ -91,6 +106,31 @@ struct HomeSnapshot: Equatable {
             .reduce(Int64(0)) { $0 + $1.balance(asOf: now, calendar: calendar).cents }
         total = Money(cents: totalCents, currencyCode: baseCurrency)
 
+        // The sentence: what can be spent today and what is left, from the pay cycle when there is a main income.
+        // TODO(step 7e): goal allocations will be taken out here too.
+        let spendCents: Int64
+        let leftCents: Int64
+        switch PayCycleSnapshot.state(for: household, now: now, cushionCents: cushionCents, calendar: calendar) {
+        case .running(let cycle):
+            period = .untilPayDay(cycle.end)
+            spendCents = cycle.spendTodayCents
+            leftCents = cycle.leftCents
+        case .waitingForPay:
+            period = .waitingForPay
+            spendCents = 0
+            leftCents = 0
+        case .none:
+            let budget = MonthBudget.make(
+                from: ForecastSnapshot.input(for: household, now: now, calendar: calendar),
+                now: now, cushionCents: cushionCents, calendar: calendar
+            )
+            period = .untilEndOfMonth
+            spendCents = budget.spendTodayCents
+            leftCents = budget.leftThisMonthCents
+        }
+        spendToday = Money(cents: spendCents, currencyCode: baseCurrency)
+        leftInPeriod = Money(cents: leftCents, currencyCode: baseCurrency)
+
         // Next expense due. A late one counts too (negative days): it is exactly what the user must not miss,
         // because until it is written down the balance does not include it.
         let today = calendar.startOfDay(for: now)
@@ -106,12 +146,36 @@ struct HomeSnapshot: Equatable {
                 }
             }
             .min { $0.due < $1.due }
-        nextDue = upcoming.map { item in
+        // The planned (future) expenses compete for the same spot: the nearest wins, and on a tie the recurring
+        // payment does (it is the one that can wait for an answer).
+        let nextPlanned = ((household.movements as? Set<Movement>) ?? [])
+            .filter { $0.kind == .expense && $0.isPlanned(asOf: now, calendar: calendar) && $0.date != nil }
+            .min { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
+        func days(to date: Date) -> Int {
+            calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: date)).day ?? 0
+        }
+        let fromRule = upcoming.map { item in
             NextDue(
                 name: item.rule.name ?? "",
                 amount: Money(cents: item.rule.amountCents, currencyCode: item.rule.account?.currencyCode ?? Money.defaultCurrencyCode),
-                daysUntil: calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: item.due)).day ?? 0
+                daysUntil: days(to: item.due),
+                source: .recurrence
             )
+        }
+        let fromPlanned = nextPlanned.flatMap { movement -> NextDue? in
+            guard let date = movement.date else { return nil }
+            return NextDue(
+                name: movement.displayTitle,
+                amount: Money(cents: movement.amountCents, currencyCode: movement.account?.currencyCode ?? baseCurrency),
+                daysUntil: days(to: date),
+                source: .planned
+            )
+        }
+        switch (fromRule, fromPlanned) {
+        case let (rule?, planned?): nextDue = planned.daysUntil < rule.daysUntil ? planned : rule
+        case let (rule?, nil): nextDue = rule
+        case let (nil, planned?): nextDue = planned
+        case (nil, nil): nextDue = nil
         }
 
         // This month so far, from the same numbers as the Charts tab.

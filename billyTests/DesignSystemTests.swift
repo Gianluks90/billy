@@ -231,10 +231,22 @@ struct HomeSnapshotTests {
         #expect(nudge.amount == Money(cents: 18_600))
     }
 
-    @Test func placeholdersAreTheDesignFigures() throws {
-        let snapshot = try snapshot()
-        #expect(snapshot.spendToday == Money(cents: 4_200))
-        #expect(snapshot.leftThisMonth == Money(cents: 51_600))
+    @Test func theSentenceFiguresComeFromTheCycleOrTheMonth() throws {
+        let household = try #require(try PersistenceController.preview.viewContext.fetch(Household.fetchRequest()).first)
+        let snapshot = HomeSnapshot(household: household)
+        switch PayCycleSnapshot.state(for: household) {
+        case .running(let cycle):
+            #expect(snapshot.period == .untilPayDay(cycle.end))
+            #expect(snapshot.spendToday.cents == cycle.spendTodayCents)
+            #expect(snapshot.leftInPeriod.cents == cycle.leftCents)
+        case .waitingForPay:
+            #expect(snapshot.period == .waitingForPay)
+        case .none:
+            let budget = MonthBudget.make(from: ForecastSnapshot.input(for: household), now: .now)
+            #expect(snapshot.period == .untilEndOfMonth)
+            #expect(snapshot.spendToday.cents == budget.spendTodayCents)
+            #expect(snapshot.leftInPeriod.cents == budget.leftThisMonthCents)
+        }
     }
 }
 

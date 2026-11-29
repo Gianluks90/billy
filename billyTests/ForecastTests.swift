@@ -502,3 +502,364 @@ struct ForecastSnapshotTests {
         #expect(input.variableMonthlyCents > 0) // the sample has months of history
     }
 }
+
+// MARK: The Home sentence
+
+struct MonthBudgetTests {
+    private func budget(_ input: ForecastInput, on day: Date = now, cushion: Int64 = 0) -> MonthBudget {
+        MonthBudget.make(from: input, now: day, cushionCents: cushion, calendar: rome)
+    }
+
+    @Test func withNothingPlannedTheBalanceIsSpreadOverTheDaysLeftTodayIncluded() {
+        // Nov 15 to Nov 30 is sixteen days.
+        let result = budget(ForecastInput(startBalanceCents: 100_000))
+        #expect(result.spendTodayCents == 6_250)
+        #expect(result.leftThisMonthCents == 100_000)
+    }
+
+    @Test func theBudgetStartsFromTheLowestPointNotFromTheEnd() {
+        // Rent on the 20th, salary on the 27th: the money of the 27th cannot be spent on the 16th.
+        let input = ForecastInput(
+            startBalanceCents: 100_000,
+            recurring: [
+                payment("Affitto", 78_000, due: date(2026, 11, 20), day: 20),
+                payment("Stipendio", 150_000, income: true, due: date(2026, 11, 27), day: 27),
+            ]
+        )
+        let result = budget(input)
+        #expect(result.spendTodayCents == 22_000 / 16)
+        #expect(result.leftThisMonthCents == 100_000 - 78_000 + 150_000)
+    }
+
+    @Test func whatIsSpentOnAverageIsNotCountedTwice() {
+        let plain = ForecastInput(startBalanceCents: 100_000)
+        let withAverage = ForecastInput(startBalanceCents: 100_000, variableMonthlyCents: 50_000)
+        #expect(budget(plain) == budget(withAverage))
+    }
+
+    @Test func aLateRentIsAlreadyTakenOutButALateSalaryIsNot() {
+        let input = ForecastInput(
+            startBalanceCents: 100_000,
+            recurring: [
+                payment("Affitto", 78_000, due: date(2026, 11, 10), day: 10),
+                payment("Stipendio", 150_000, income: true, due: date(2026, 11, 10), day: 10),
+            ]
+        )
+        #expect(budget(input).leftThisMonthCents == 22_000)
+    }
+
+    @Test func theCushionIsKeptAside() {
+        let result = budget(ForecastInput(startBalanceCents: 100_000), cushion: 20_000)
+        #expect(result.spendTodayCents == 5_000)
+        #expect(result.leftThisMonthCents == 80_000)
+    }
+
+    @Test func aMonthThatDoesNotAddUpSpendsNothingAndSaysHowMuchIsMissing() {
+        let input = ForecastInput(
+            startBalanceCents: 10_000, recurring: [payment("Affitto", 78_000, due: date(2026, 11, 20), day: 20)]
+        )
+        let result = budget(input)
+        #expect(result.spendTodayCents == 0)
+        #expect(result.leftThisMonthCents == -68_000)
+        #expect(result.isShort)
+    }
+
+    @Test func onTheLastDayOfTheMonthThereIsOneDayLeft() {
+        #expect(budget(ForecastInput(startBalanceCents: 9_000), on: date(2026, 11, 30, hour: 20)).spendTodayCents == 9_000)
+        #expect(budget(ForecastInput(startBalanceCents: 9_000), on: date(2026, 12, 31, hour: 8)).spendTodayCents == 9_000)
+    }
+
+    @Test func theNextMonthsPaymentsDoNotWeighOnThisOne() {
+        let input = ForecastInput(
+            startBalanceCents: 100_000, recurring: [payment("Affitto", 78_000, due: date(2026, 12, 1), day: 1)]
+        )
+        #expect(budget(input).leftThisMonthCents == 100_000)
+    }
+}
+
+@MainActor
+struct HomeSentenceTests {
+    private func makeHousehold() throws -> (NSManagedObjectContext, Household, Account) {
+        let model = PersistenceController.preview.container.managedObjectModel
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
+        try coordinator.addPersistentStore(ofType: NSInMemoryStoreType, configurationName: nil, at: nil, options: nil)
+        let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+        let household = try HouseholdSetup.createIfNeeded(userName: "Gian", colorHex: "4B2FF0", in: context)
+        let account = Account(context: context)
+        account.name = "Conto"
+        account.initialBalanceCents = 100_000
+        account.household = household
+        return (context, household, account)
+    }
+
+    private func plan(_ cents: Int64, on day: Date, in context: NSManagedObjectContext, _ household: Household, _ account: Account) {
+        let movement = Movement(context: context)
+        movement.kind = .expense
+        movement.amountCents = cents
+        movement.date = day
+        movement.note = "Dentista"
+        movement.account = account
+        movement.household = household
+    }
+
+    @Test func theSentenceHasRealFigures() throws {
+        let (_, household, _) = try makeHousehold()
+        let snapshot = HomeSnapshot(household: household, now: now, calendar: rome)
+        #expect(snapshot.spendToday == Money(cents: 6_250))
+        #expect(snapshot.leftInPeriod == Money(cents: 100_000))
+    }
+
+    @Test func aPlannedExpenseShowsUpInComingUpAndLowersTheBudget() throws {
+        let (context, household, account) = try makeHousehold()
+        plan(40_000, on: date(2026, 11, 20), in: context, household, account)
+
+        let snapshot = HomeSnapshot(household: household, now: now, calendar: rome)
+        let next = try #require(snapshot.nextDue)
+        #expect(next.source == .planned)
+        #expect(next.name == "Dentista")
+        #expect(next.amount == Money(cents: 40_000))
+        #expect(next.daysUntil == 5)
+        #expect(snapshot.leftInPeriod == Money(cents: 60_000))
+    }
+
+    @Test func theNearestOneWinsBetweenARuleAndAPlannedMovement() throws {
+        let (context, household, account) = try makeHousehold()
+        let rule = RecurringRule(context: context)
+        rule.name = "Affitto"
+        rule.amountCents = 78_000
+        rule.nextDueDate = date(2026, 11, 18)
+        rule.account = account
+        rule.household = household
+        plan(40_000, on: date(2026, 11, 20), in: context, household, account)
+        #expect(HomeSnapshot(household: household, now: now, calendar: rome).nextDue?.source == .recurrence)
+
+        rule.nextDueDate = date(2026, 11, 25)
+        let next = HomeSnapshot(household: household, now: now, calendar: rome).nextDue
+        #expect(next?.source == .planned)
+        #expect(next?.name == "Dentista")
+    }
+
+    @Test func aPlannedIncomeOrAPastMovementIsNotComingUp() throws {
+        let (context, household, account) = try makeHousehold()
+        plan(40_000, on: date(2026, 11, 10), in: context, household, account) // already happened
+        let income = Movement(context: context)
+        income.kind = .income
+        income.amountCents = 5_000
+        income.date = date(2026, 11, 20)
+        income.account = account
+        income.household = household
+        #expect(HomeSnapshot(household: household, now: now, calendar: rome).nextDue == nil)
+    }
+}
+
+// MARK: The pay cycle
+
+struct PayCycleTests {
+    /// Pay on the 10th: the pay of Nov 10 is written down, the next one is Dec 10. Today is Sunday, Nov 29.
+    private let today = date(2026, 11, 29, hour: 10)
+
+    private func input(
+        usual: Int64 = 171_800,
+        next: Date? = date(2026, 12, 10),
+        pays: [PayRecord] = [PayRecord(date: date(2026, 11, 10), cents: 172_500)],
+        spending: [SpendingSample] = [],
+        upcoming: ForecastInput = ForecastInput(startBalanceCents: 999_999)
+    ) -> PayCycleInput {
+        PayCycleInput(
+            usualPayCents: usual, nextPayDate: next, schedule: monthly(10), registeredPays: pays,
+            spending: spending, upcoming: upcoming
+        )
+    }
+
+    private func spend(_ cents: Int64, _ day: Date) -> SpendingSample {
+        SpendingSample(date: day, cents: cents, isRecurringPayment: false)
+    }
+
+    private func cycle(_ input: PayCycleInput, cushion: Int64 = 0, on day: Date? = nil) -> PayCycle? {
+        PayCycle.make(input, now: day ?? today, cushionCents: cushion, calendar: rome)
+    }
+
+    @Test func whatIsLeftOfThePayIsPayMinusSpentMinusStillDue() throws {
+        let rent = payment("Affitto", 78_000, due: date(2026, 12, 1), day: 1)
+        let result = try #require(cycle(input(
+            spending: [spend(20_000, date(2026, 11, 11)), spend(30_000, date(2026, 11, 20))],
+            upcoming: ForecastInput(startBalanceCents: 999_999, recurring: [rent])
+        )))
+        #expect(result.start == date(2026, 11, 10))
+        #expect(result.end == date(2026, 12, 10))
+        #expect(result.payCents == 172_500)
+        #expect(result.spentCents == 50_000)
+        #expect(result.stillDueCents == 78_000)
+        #expect(result.leftCents == 44_500)
+        // Nov 29 to Dec 10: eleven days, today included (the 29th, the 30th, and December 1 to 9).
+        #expect(result.daysLeft == 11)
+        #expect(result.spendTodayCents == 44_500 / 11)
+    }
+
+    @Test func theBalanceOfTheAccountsPlaysNoPart() throws {
+        let rich = try #require(cycle(input(upcoming: ForecastInput(startBalanceCents: 600_000))))
+        let poor = try #require(cycle(input(upcoming: ForecastInput(startBalanceCents: 1_000))))
+        #expect(rich == poor)
+        #expect(rich.leftCents == 172_500)
+    }
+
+    @Test func onlyWhatWasSpentSinceThePayDayCounts() throws {
+        let result = try #require(cycle(input(spending: [
+            spend(10_000, date(2026, 11, 9)), // before the pay: the previous cycle
+            spend(5_000, date(2026, 11, 10)), // on the pay day itself: this one
+            spend(7_000, date(2026, 11, 29, hour: 20)), // later today: it counts
+            spend(9_000, date(2026, 11, 30)), // tomorrow: not happened yet
+        ])))
+        #expect(result.spentCents == 12_000)
+    }
+
+    @Test func withoutAWrittenPayThePreviousPayDayAndTheUsualAmountAreAssumed() throws {
+        let result = try #require(cycle(input(pays: [])))
+        #expect(result.start == date(2026, 11, 10))
+        #expect(result.payCents == 171_800)
+    }
+
+    @Test func aPayFromAnOlderCycleIsNotThisCyclesPay() throws {
+        let old = [PayRecord(date: date(2026, 10, 10), cents: 160_000)]
+        let result = try #require(cycle(input(pays: old)))
+        #expect(result.payCents == 171_800)
+        #expect(result.start == date(2026, 11, 10))
+    }
+
+    @Test func aPayThatCameEarlyOpensTheCycleOnItsOwnDay() throws {
+        let early = [PayRecord(date: date(2026, 11, 8), cents: 172_500)]
+        #expect(try #require(cycle(input(pays: early))).start == date(2026, 11, 8))
+    }
+
+    @Test func theLatestPayOfTheCycleWins() throws {
+        let pays = [PayRecord(date: date(2026, 11, 10), cents: 172_500), PayRecord(date: date(2026, 11, 12), cents: 5_000)]
+        #expect(try #require(cycle(input(pays: pays))).payCents == 5_000)
+    }
+
+    @Test func thereIsNoCycleWhenThePayIsDueOrLateOrOver() {
+        #expect(cycle(input(next: date(2026, 11, 29))) == nil) // due today: asked on the Home
+        #expect(cycle(input(next: date(2026, 11, 10))) == nil) // late
+        #expect(cycle(input(next: nil)) == nil) // a finished rule
+    }
+
+    @Test func plannedExpensesBeforeThePayDayCountAndTheRestDoesNot() throws {
+        let upcoming = ForecastInput(startBalanceCents: 0, planned: [
+            ForecastPlanned(date: date(2026, 12, 3), cents: -40_000), // inside
+            ForecastPlanned(date: date(2026, 12, 10), cents: -9_999), // on the pay day: the next cycle
+            ForecastPlanned(date: date(2026, 12, 4), cents: 7_000), // a planned income: not counted
+        ])
+        #expect(try #require(cycle(input(upcoming: upcoming))).stillDueCents == 40_000)
+    }
+
+    @Test func aLateExpenseIsStillDueAndOtherIncomesAreIgnored() throws {
+        let upcoming = ForecastInput(startBalanceCents: 0, recurring: [
+            payment("Affitto", 78_000, due: date(2026, 11, 25), day: 25), // late and not written down
+            payment("Regalo", 50_000, income: true, due: date(2026, 12, 2), day: 2),
+        ])
+        let result = try #require(cycle(input(upcoming: upcoming)))
+        // The rent is late (counts), the next one (Dec 25) is in the next cycle; the extra income adds nothing.
+        #expect(result.stillDueCents == 78_000)
+        #expect(result.leftCents == 172_500 - 78_000)
+    }
+
+    @Test func theCushionIsKeptAside() throws {
+        let result = try #require(cycle(input(), cushion: 11_000))
+        #expect(result.leftCents == 161_500)
+        #expect(result.spendTodayCents == 161_500 / 11)
+    }
+
+    @Test func aPayThatDoesNotLastSpendsNothingAndIsShort() throws {
+        let result = try #require(cycle(input(spending: [spend(200_000, date(2026, 11, 20))])))
+        #expect(result.leftCents == -27_500)
+        #expect(result.spendTodayCents == 0)
+        #expect(result.isShort)
+    }
+
+    @Test func theDayBeforePayDayThereIsOneDayLeft() throws {
+        let result = try #require(cycle(input(), on: date(2026, 12, 9, hour: 22)))
+        #expect(result.daysLeft == 1)
+        #expect(result.spendTodayCents == 172_500)
+    }
+
+    @Test func theCycleFollowsTheScheduleBackwards() throws {
+        let weekly = PayCycleInput(
+            usualPayCents: 40_000, nextPayDate: date(2026, 12, 4), schedule: RecurrenceSchedule(frequency: .weekly, interval: 1, dayOfMonth: 1),
+            registeredPays: [], spending: [], upcoming: ForecastInput(startBalanceCents: 0)
+        )
+        #expect(PayCycle.make(weekly, now: date(2026, 11, 29), calendar: rome)?.start == date(2026, 11, 27))
+    }
+}
+
+@MainActor
+struct PayCycleHomeTests {
+    private func makeHousehold() throws -> (NSManagedObjectContext, Household, Account) {
+        let model = PersistenceController.preview.container.managedObjectModel
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
+        try coordinator.addPersistentStore(ofType: NSInMemoryStoreType, configurationName: nil, at: nil, options: nil)
+        let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+        let household = try HouseholdSetup.createIfNeeded(userName: "Gian", colorHex: "4B2FF0", in: context)
+        let account = Account(context: context)
+        account.name = "Conto"
+        account.initialBalanceCents = 600_000
+        account.household = household
+        return (context, household, account)
+    }
+
+    private func income(
+        arrived: Bool, in context: NSManagedObjectContext, _ household: Household, _ account: Account
+    ) throws {
+        _ = try IncomeSetup.makeRule(
+            name: "Stipendio", amountText: "1.718", payDay: 10, alreadyArrivedThisMonth: arrived,
+            account: account, in: household, context: context, locale: Locale(identifier: "it_IT"),
+            now: date(2026, 11, 15, hour: 10), calendar: rome
+        )
+    }
+
+    private func expense(_ cents: Int64, on day: Date, in context: NSManagedObjectContext, _ household: Household, _ account: Account) {
+        let movement = Movement(context: context)
+        movement.kind = .expense
+        movement.amountCents = cents
+        movement.date = day
+        movement.account = account
+        movement.household = household
+    }
+
+    @Test func theSentenceIsAboutThePayNotAboutTheAccount() throws {
+        let (context, household, account) = try makeHousehold()
+        try income(arrived: true, in: context, household, account)
+        expense(30_000, on: date(2026, 11, 12), in: context, household, account)
+
+        let snapshot = HomeSnapshot(household: household, now: date(2026, 11, 29, hour: 10), calendar: rome)
+        #expect(snapshot.period == .untilPayDay(date(2026, 12, 10)))
+        // 1.718 - 300 spent: 1.418 left, whatever the 6.000 of the account say. Eleven days to go.
+        #expect(snapshot.leftInPeriod == Money(cents: 141_800))
+        #expect(snapshot.spendToday == Money(cents: 141_800 / 11))
+    }
+
+    @Test func aPayNotWrittenDownWaitsInsteadOfInventingFigures() throws {
+        let (context, household, account) = try makeHousehold()
+        try income(arrived: false, in: context, household, account)
+        let snapshot = HomeSnapshot(household: household, now: date(2026, 11, 15, hour: 10), calendar: rome)
+        #expect(snapshot.period == .waitingForPay)
+    }
+
+    @Test func withoutAMainIncomeItFallsBackToTheMonth() throws {
+        let (_, household, _) = try makeHousehold()
+        #expect(HomeSnapshot(household: household, now: date(2026, 11, 15, hour: 10), calendar: rome).period == .untilEndOfMonth)
+    }
+
+    @Test func theBiggestIncomeIsTheMainOne() throws {
+        let (context, household, account) = try makeHousehold()
+        try income(arrived: true, in: context, household, account)
+        let small = RecurringRule(context: context)
+        small.name = "Affitto che incasso"
+        small.kind = .income
+        small.amountCents = 20_000
+        small.nextDueDate = date(2026, 12, 20)
+        small.account = account
+        small.household = household
+        #expect(PayCycleSnapshot.mainIncome(of: household)?.name == "Stipendio")
+    }
+}
