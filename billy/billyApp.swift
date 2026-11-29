@@ -12,6 +12,9 @@ struct billyApp: App {
     // Created once for the whole app lifetime (like a root-level service in Angular).
     private let persistence: PersistenceController
 
+    // The system's contact point for notifications: it teaches the pay-day actions and passes the answers on.
+    private let notificationResponder: NotificationResponder
+
     // What the user has (free or Plus): decides which features are unlocked.
     @State private var entitlements: EntitlementStore
 
@@ -36,6 +39,10 @@ struct billyApp: App {
         )
         let persistence = PersistenceController(storageMode: mode)
         self.persistence = persistence
+        // Now, not in `.task`: an action answered while the app is closed needs the delegate to exist already.
+        let responder = NotificationResponder(context: persistence.viewContext)
+        responder.start()
+        notificationResponder = responder
         _entitlements = State(initialValue: entitlements)
         _purchases = State(initialValue: PurchaseObserver(entitlements: entitlements))
         _reminders = State(initialValue: ReminderCoordinator(context: persistence.viewContext))

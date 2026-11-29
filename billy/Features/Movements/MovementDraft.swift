@@ -43,6 +43,9 @@ struct MovementDraft {
     var kind: MovementKind {
         didSet {
             guard kind != oldValue else { return }
+            // Money coming in is never written down by itself (it may not have arrived): the user confirms it.
+            // Going back to an expense turns the automatic booking on again, like for any new recurring payment.
+            if kind == .income { autoBook = false } else if oldValue == .income, kind == .expense { autoBook = true }
             if !CategoryCode.categories(for: kind).contains(category) {
                 category = CategoryCode.defaultCategory(for: kind)
             }

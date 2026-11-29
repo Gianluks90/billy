@@ -94,11 +94,16 @@ struct HomeSnapshot: Equatable {
         // Next expense due. A late one counts too (negative days): it is exactly what the user must not miss,
         // because until it is written down the balance does not include it.
         let today = calendar.startOfDay(for: now)
+        // Expenses count even when they are far (the next one "in arrivo"); an income only once it is due and
+        // waiting to be written down (pay day passed), because that is the one waiting for an answer.
         let upcoming = ((household.recurringRules as? Set<RecurringRule>) ?? [])
-            .filter { $0.kind == .expense }
             .compactMap { rule -> (rule: RecurringRule, due: Date)? in
                 guard let due = rule.nextDueDate else { return nil }
-                return (rule, due)
+                switch rule.kind {
+                case .expense: return (rule, due)
+                case .income: return calendar.startOfDay(for: due) <= today ? (rule, due) : nil
+                case .transfer: return nil
+                }
             }
             .min { $0.due < $1.due }
         nextDue = upcoming.map { item in

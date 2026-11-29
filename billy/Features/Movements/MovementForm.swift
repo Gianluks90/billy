@@ -324,7 +324,9 @@ struct MovementForm: View {
 
             // The first time there is a payment to be warned about, ask for permission (at a moment the user
             // understands why), then plan the reminders again.
-            let wantsReminder = draft.isRepeating && draft.kind == .expense && ReminderSettings.isEnabled()
+            // An expense is warned about beforehand; an income is asked about on pay day (unless it books itself).
+            let wantsReminder = draft.isRepeating && ReminderSettings.isEnabled()
+                && (draft.kind == .expense || (draft.kind == .income && !draft.autoBook))
             Task {
                 if wantsReminder { await ReminderAuthorization.requestIfNeeded() }
                 NotificationCenter.default.post(name: .remindersNeedUpdate, object: nil)

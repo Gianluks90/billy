@@ -141,6 +141,102 @@ struct ReminderPlannerTests {
         #expect(plan([income, finished]).isEmpty)
     }
 
+    // MARK: Pay day (incomes that wait for the user)
+
+    private let salary = ReminderInput(
+        key: "salary", name: "Stipendio", amount: Money(cents: 150_000), nextDue: date(2026, 12, 27), endDate: nil,
+        schedule: RecurrenceSchedule(frequency: .monthly, interval: 1, dayOfMonth: 27),
+        isExpense: false, isIncome: true, autoBook: false, ruleID: "rule-1"
+    )
+
+    @Test func anIncomeGetsTheNotificationOfTheDayAndTheOneOfTheDayAfter() {
+        let reminders = plan([salary], limit: 1)
+
+        #expect(reminders.map(\.kind) == [.payDay, .payDayFollowUp])
+        #expect(reminders.map(\.fireDate) == [date(2026, 12, 27, hour: 9), date(2026, 12, 28, hour: 9)])
+        #expect(reminders.allSatisfy { $0.dueDate == date(2026, 12, 27) && $0.ruleID == "rule-1" && $0.name == "Stipendio" })
+        #expect(reminders.map(\.identifier) == ["billy.reminder.salary.20261227.payday", "billy.reminder.salary.20261227.followup"])
+    }
+
+    @Test func thePayDayLimitCountsPaysNotNotifications() {
+        // Three pays ahead, two notifications each.
+        let reminders = plan([salary], limit: 3)
+        #expect(reminders.count == 6)
+        #expect(Set(reminders.map(\.dueDate)).count == 3)
+        #expect(Set(reminders.map(\.identifier)).count == 6)
+    }
+
+    @Test func theLeadDaysAreForExpensesOnly() {
+        // "3 days before" makes no sense for a pay: it is always the day itself.
+        #expect(plan([salary], lead: 0) == plan([salary], lead: 7))
+    }
+
+    @Test func anIncomeThatBooksItselfNeedsNoQuestion() {
+        let automatic = ReminderInput(
+            key: "auto", name: "Affitto attivo", amount: Money(cents: 50_000), nextDue: date(2026, 12, 1), endDate: nil,
+            schedule: salary.schedule, isExpense: false, isIncome: true, autoBook: true, ruleID: "rule-2"
+        )
+        #expect(plan([automatic]).isEmpty)
+    }
+
+    @Test func ifTheDayHasPassedOnlyTheFollowUpIsLeft() {
+        // Pay day is today at noon: the 9:00 of today is gone, the 9:00 of tomorrow is still to come.
+        let reminders = plan([salary], now: date(2026, 12, 27, hour: 12), limit: 1)
+        #expect(reminders.map(\.kind) == [.payDayFollowUp])
+        #expect(reminders.first?.fireDate == date(2026, 12, 28, hour: 9))
+    }
+
+    @Test func anOverduePayWalksForwardToTheNextPayDay() {
+        let overdue = ReminderInput(
+            key: "late", name: "Stipendio", amount: Money(cents: 150_000), nextDue: date(2026, 11, 5), endDate: nil,
+            schedule: RecurrenceSchedule(frequency: .monthly, interval: 1, dayOfMonth: 5),
+            isExpense: false, isIncome: true, autoBook: false, ruleID: "rule-3"
+        )
+        // Nov 5 and 6 are gone: the next one to warn about is December's.
+        let reminders = plan([overdue], now: date(2026, 11, 20, hour: 12), limit: 1)
+        #expect(reminders.first?.fireDate == date(2026, 12, 5, hour: 9))
+    }
+
+    @Test func anIncomeWithoutADueDateOrPastItsEndGetsNothing() {
+        let finished = ReminderInput(
+            key: "end", name: "Fine", amount: Money(cents: 100), nextDue: nil, endDate: nil,
+            schedule: salary.schedule, isExpense: false, isIncome: true, autoBook: false, ruleID: "r"
+        )
+        let ended = ReminderInput(
+            key: "ended", name: "Finito", amount: Money(cents: 100), nextDue: date(2026, 12, 27), endDate: date(2026, 11, 1),
+            schedule: salary.schedule, isExpense: false, isIncome: true, autoBook: false, ruleID: "r"
+        )
+        #expect(plan([finished, ended]).isEmpty)
+    }
+
+    @Test func expensesAndIncomesTogetherAreSortedByTime() {
+        let reminders = plan([salary, rent], limit: 1)
+        #expect(reminders.map(\.fireDate) == reminders.map(\.fireDate).sorted())
+        #expect(Set(reminders.map(\.kind)) == [.expense, .payDay, .payDayFollowUp])
+    }
+
+    @Test func theTimeIsTheUsersAndNotAlwaysNine() {
+        let reminders = ReminderPlanner.plan(
+            [rent], leadDays: 3, now: date(2026, 11, 20, hour: 12), calendar: rome, minuteOfDay: 18 * 60 + 45, perRuleLimit: 1
+        )
+        #expect(reminders.first?.fireDate == date(2026, 11, 28, hour: 18, minute: 45))
+    }
+
+    @Test func payDayNotificationsFollowTheSameTime() {
+        let reminders = ReminderPlanner.plan(
+            [salary], leadDays: 3, now: date(2026, 11, 20, hour: 12), calendar: rome, minuteOfDay: 7 * 60 + 30, perRuleLimit: 1
+        )
+        #expect(reminders.map(\.fireDate) == [date(2026, 12, 27, hour: 7, minute: 30), date(2026, 12, 28, hour: 7, minute: 30)])
+    }
+
+    @Test func aTimeAlreadyGoneTodayIsSkippedLikeAnyOtherReminder() {
+        // Pay day is today, and the user chose 8:00: at noon it is gone, and only tomorrow's is left.
+        let reminders = ReminderPlanner.plan(
+            [salary], leadDays: 3, now: date(2026, 12, 27, hour: 12), calendar: rome, minuteOfDay: 8 * 60, perRuleLimit: 1
+        )
+        #expect(reminders.map(\.kind) == [.payDayFollowUp])
+    }
+
     @Test func theEndDateStopsTheReminders() {
         let ending = ReminderInput(key: "loan", name: "Rata", amount: Money(cents: 20_000), nextDue: date(2026, 12, 1),
                                    endDate: date(2027, 1, 1), schedule: rent.schedule, isExpense: true)
@@ -194,6 +290,57 @@ struct ReminderCopyTests {
     }
 }
 
+struct PayDayCopyTests {
+    private let italian = Locale(identifier: "it_IT")
+    private let amount = Money(cents: 150_000)
+
+    @Test func theTitleSaysItIsPayDayAndTheDayAfterSaysItWas() {
+        #expect(ReminderCopy.payDayTitle(followUp: false) == "È giorno di paga")
+        #expect(ReminderCopy.payDayTitle(followUp: true) == "Ieri era giorno di paga")
+    }
+
+    @Test func theBodyAsksWhenToWriteItDownWithTheUsualAmount() {
+        #expect(ReminderCopy.payDayBody(name: "Stipendio", amount: amount, followUp: false, locale: italian)
+                == "Quando registriamo Stipendio? Di solito sono €\u{00A0}1.500.")
+    }
+
+    @Test func theFollowUpSaysItIsStillNotWrittenDown() {
+        #expect(ReminderCopy.payDayBody(name: "Stipendio", amount: amount, followUp: true, locale: italian)
+                == "Stipendio non è ancora registrato. Di solito sono €\u{00A0}1.500: lo facciamo adesso?")
+    }
+}
+
+struct ReminderSummaryTests {
+    private let italian = Locale(identifier: "it_IT")
+
+    private func summary(enabled: Bool = true, lead: Int = 3, minute: Int = 9 * 60) -> String {
+        ReminderCopy.summary(enabled: enabled, leadDays: lead, minuteOfDay: minute, locale: italian, calendar: rome)
+    }
+
+    @Test func saysWhenAndWhereToChangeIt() {
+        let text = summary()
+        #expect(text.contains("3 giorni prima"))
+        #expect(text.contains("alle 9:00"))
+        #expect(text.contains("giorno di paga"))
+        #expect(text.contains("Impostazioni")) // where to change them
+    }
+
+    @Test func followsTheUsersChoices() {
+        #expect(summary(lead: 0).contains("il giorno stesso"))
+        #expect(summary(lead: 1).contains("1 giorno prima"))
+        #expect(summary(lead: 7).contains("7 giorni prima"))
+        #expect(summary(minute: 18 * 60 + 30).contains("18:30"))
+        #expect(!summary(minute: 18 * 60 + 30).contains("9:00"))
+    }
+
+    @Test func whenTheyAreOffItSaysSoAndWhereToTurnThemOn() {
+        let text = summary(enabled: false)
+        #expect(text.contains("spenti"))
+        #expect(text.contains("Impostazioni"))
+        #expect(!text.contains("9:00")) // no times for something that is off
+    }
+}
+
 struct ReminderSettingsTests {
     private func freshDefaults() throws -> (UserDefaults, String) {
         let suite = "billy.tests.reminders.\(UUID().uuidString)"
@@ -216,6 +363,38 @@ struct ReminderSettingsTests {
         #expect(ReminderSettings.leadDays(defaults) == 7)
     }
 
+    @Test func theTimeIsNineUntilTheUserChoosesAndThenItIsTheirs() throws {
+        let (defaults, suite) = try freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(ReminderSettings.minuteOfDay(defaults) == 9 * 60)
+
+        defaults.set(8 * 60 + 30, forKey: ReminderSettings.timeKey)
+        #expect(ReminderSettings.minuteOfDay(defaults) == 510)
+        defaults.set(0, forKey: ReminderSettings.timeKey) // midnight is a time like any other
+        #expect(ReminderSettings.minuteOfDay(defaults) == 0)
+    }
+
+    @Test func aTimeOutsideTheDayFallsBackToTheDefault() throws {
+        let (defaults, suite) = try freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for wrong in [-1, 1_440, 99_999] {
+            defaults.set(wrong, forKey: ReminderSettings.timeKey)
+            #expect(ReminderSettings.minuteOfDay(defaults) == ReminderSettings.defaultMinuteOfDay)
+        }
+        #expect(ReminderSettings.isValid(minuteOfDay: 0))
+        #expect(ReminderSettings.isValid(minuteOfDay: 1_439))
+        #expect(!ReminderSettings.isValid(minuteOfDay: 1_440))
+    }
+
+    @Test func theTimeIsWrittenTheWayTheLocaleWritesIt() {
+        let italian = Locale(identifier: "it_IT")
+        #expect(ReminderSettings.timeText(minuteOfDay: 9 * 60, locale: italian, calendar: rome) == "9:00")
+        #expect(ReminderSettings.timeText(minuteOfDay: 8 * 60 + 30, locale: italian, calendar: rome) == "8:30")
+        #expect(ReminderSettings.timeText(minuteOfDay: 18 * 60 + 5, locale: italian, calendar: rome) == "18:05")
+        // A wrong value reads as the default, like it does everywhere else.
+        #expect(ReminderSettings.timeText(minuteOfDay: -4, locale: italian, calendar: rome) == "9:00")
+    }
+
     @Test func aValueOutsideTheOptionsFallsBackToTheDefault() throws {
         let (defaults, suite) = try freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -232,6 +411,8 @@ private final class FakeNotificationCenter: NotificationScheduling {
         let title: String
         let body: String
         let fireDate: Date
+        var categoryIdentifier: String?
+        var userInfo: [String: String] = [:]
     }
 
     var pending: [String]
@@ -255,8 +436,14 @@ private final class FakeNotificationCenter: NotificationScheduling {
         pending.removeAll { identifiers.contains($0) }
     }
 
-    func schedule(identifier: String, title: String, body: String, at fireDate: Date, calendar: Calendar) async throws {
-        scheduled.append(Scheduled(identifier: identifier, title: title, body: body, fireDate: fireDate))
+    func schedule(
+        identifier: String, title: String, body: String, categoryIdentifier: String?, userInfo: [String: String],
+        at fireDate: Date, calendar: Calendar
+    ) async throws {
+        scheduled.append(Scheduled(
+            identifier: identifier, title: title, body: body, fireDate: fireDate,
+            categoryIdentifier: categoryIdentifier, userInfo: userInfo
+        ))
         pending.append(identifier)
     }
 
@@ -298,6 +485,42 @@ struct ReminderSchedulerTests {
         #expect(scheduled?.title == "Billy")
         #expect(scheduled?.body == "Psst, Affitto (€\u{00A0}780) arriva tra 3 giorni.")
         #expect(scheduled?.fireDate == date(2026, 11, 28, hour: 9))
+    }
+
+    @Test func anExpenseReminderHasNoActions() async {
+        let center = FakeNotificationCenter()
+        await ReminderScheduler(center: center).sync([reminder], locale: italian, calendar: rome)
+        #expect(center.scheduled.first?.categoryIdentifier == nil)
+    }
+
+    @Test func aPayDayNotificationCarriesTheActionsAndTheRule() async {
+        let payDay = PlannedReminder(
+            identifier: "billy.reminder.salary.20261227.payday",
+            fireDate: date(2026, 12, 27, hour: 9),
+            dueDate: date(2026, 12, 27),
+            name: "Stipendio",
+            amount: Money(cents: 150_000),
+            daysBefore: 0,
+            kind: .payDay,
+            ruleID: "x-coredata://ABC/RecurringRule/p1"
+        )
+        let followUp = PlannedReminder(
+            identifier: "billy.reminder.salary.20261227.followup",
+            fireDate: date(2026, 12, 28, hour: 9),
+            dueDate: date(2026, 12, 27),
+            name: "Stipendio",
+            amount: Money(cents: 150_000),
+            daysBefore: 0,
+            kind: .payDayFollowUp,
+            ruleID: "x-coredata://ABC/RecurringRule/p1"
+        )
+        let center = FakeNotificationCenter()
+        await ReminderScheduler(center: center).sync([payDay, followUp], locale: italian, calendar: rome)
+
+        #expect(center.scheduled.map(\.title) == ["È giorno di paga", "Ieri era giorno di paga"])
+        #expect(center.scheduled.first?.body == "Quando registriamo Stipendio? Di solito sono €\u{00A0}1.500.")
+        #expect(center.scheduled.allSatisfy { $0.categoryIdentifier == PayDayAction.categoryIdentifier })
+        #expect(center.scheduled.allSatisfy { $0.userInfo == [PayDayAction.ruleIDKey: "x-coredata://ABC/RecurringRule/p1"] })
     }
 
     @Test func withoutPermissionItSchedulesNothingButStillCleansUp() async {
@@ -782,18 +1005,29 @@ struct ReminderCoordinatorTests {
         return (try #require(UserDefaults(suiteName: suite)), suite)
     }
 
-    @Test func plansRemindersForTheExpenseRulesOnly() async throws {
+    @Test func plansExpenseRemindersAndPayDayNotificationsForIncomes() async throws {
         let (defaults, suite) = try isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let center = FakeNotificationCenter()
 
         await coordinator(center: center, defaults: defaults).replanNow()
 
-        let bodies = center.scheduled.map(\.body)
-        #expect(bodies.contains { $0.contains("Affitto") })
-        #expect(bodies.contains { $0.contains("Netflix") })
-        #expect(!bodies.contains { $0.contains("Stipendio") }) // income is not a deadline
-        #expect(center.scheduled.allSatisfy { $0.identifier.hasPrefix(ReminderPlanner.identifierPrefix) && $0.title == "Billy" })
+        // Expenses: "Billy", some days before, no actions.
+        let expenses = center.scheduled.filter { $0.categoryIdentifier == nil }
+        #expect(expenses.contains { $0.body.contains("Affitto") })
+        #expect(expenses.contains { $0.body.contains("Netflix") })
+        #expect(!expenses.contains { $0.body.contains("Stipendio") }) // an income is not a deadline to pay
+        #expect(expenses.allSatisfy { $0.title == "Billy" })
+
+        // The sample salary waits for the user (it does not book itself): pay day and the day after, with actions.
+        let payDays = center.scheduled.filter { $0.categoryIdentifier == PayDayAction.categoryIdentifier }
+        #expect(payDays.contains { $0.title == "È giorno di paga" && $0.body.contains("Stipendio") })
+        #expect(payDays.contains { $0.title == "Ieri era giorno di paga" && $0.body.contains("Stipendio") })
+        #expect(payDays.allSatisfy { !($0.userInfo[PayDayAction.ruleIDKey] ?? "").isEmpty }) // which rule to answer for
+
+        // Nothing else, and everything is still to come and belongs to Billy.
+        #expect(center.scheduled.count == expenses.count + payDays.count)
+        #expect(center.scheduled.allSatisfy { $0.identifier.hasPrefix(ReminderPlanner.identifierPrefix) })
         #expect(center.scheduled.allSatisfy { $0.fireDate > .now })
     }
 
@@ -831,7 +1065,25 @@ struct ReminderCoordinatorTests {
 
         await coordinator(center: center, defaults: defaults).replanNow()
 
-        #expect(center.scheduled.allSatisfy { $0.body.contains("domani") })
+        // The lead time is for expenses: pay-day notifications are always on the day itself.
+        let expenses = center.scheduled.filter { $0.categoryIdentifier == nil }
+        #expect(!expenses.isEmpty)
+        #expect(expenses.allSatisfy { $0.body.contains("domani") })
+    }
+
+    @Test func theChosenTimeIsUsedForExpensesAndPayDay() async throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = FakeNotificationCenter()
+        defaults.set(18 * 60 + 30, forKey: ReminderSettings.timeKey)
+
+        await coordinator(center: center, defaults: defaults).replanNow()
+
+        #expect(center.scheduled.contains { $0.categoryIdentifier == nil })
+        #expect(center.scheduled.contains { $0.categoryIdentifier == PayDayAction.categoryIdentifier })
+        #expect(center.scheduled.allSatisfy {
+            rome.component(.hour, from: $0.fireDate) == 18 && rome.component(.minute, from: $0.fireDate) == 30
+        })
     }
 }
 

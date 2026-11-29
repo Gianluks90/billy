@@ -80,7 +80,8 @@ final class ReminderCoordinator {
                 rules.map(Self.input(for:)),
                 leadDays: ReminderSettings.leadDays(defaults),
                 now: .now,
-                calendar: calendar
+                calendar: calendar,
+                minuteOfDay: ReminderSettings.minuteOfDay(defaults)
             )
         } else {
             plan = [] // Reminders are off: this removes the ones already scheduled.
@@ -108,7 +109,10 @@ final class ReminderCoordinator {
             nextDue: rule.nextDueDate,
             endDate: rule.endDate,
             schedule: rule.schedule,
-            isExpense: rule.kind == .expense
+            isExpense: rule.kind == .expense,
+            isIncome: rule.kind == .income,
+            autoBook: rule.autoBook,
+            ruleID: rule.objectID.uriRepresentation().absoluteString
         )
     }
 }

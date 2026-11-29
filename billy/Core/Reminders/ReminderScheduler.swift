@@ -11,7 +11,13 @@ import UserNotifications
 protocol NotificationScheduling {
     func pendingIdentifiers() async -> [String]
     func removePending(identifiers: [String])
-    func schedule(identifier: String, title: String, body: String, at fireDate: Date, calendar: Calendar) async throws
+    /// - Parameters:
+    ///   - categoryIdentifier: the set of actions the notification offers (nil = none).
+    ///   - userInfo: small facts the action needs when the app is woken up to answer it.
+    func schedule(
+        identifier: String, title: String, body: String, categoryIdentifier: String?, userInfo: [String: String],
+        at fireDate: Date, calendar: Calendar
+    ) async throws
     func authorizationStatus() async -> UNAuthorizationStatus
     func requestAuthorization() async throws -> Bool
 }
@@ -28,11 +34,16 @@ struct SystemNotificationCenter: NotificationScheduling {
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 
-    func schedule(identifier: String, title: String, body: String, at fireDate: Date, calendar: Calendar) async throws {
+    func schedule(
+        identifier: String, title: String, body: String, categoryIdentifier: String?, userInfo: [String: String],
+        at fireDate: Date, calendar: Calendar
+    ) async throws {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
+        if let categoryIdentifier { content.categoryIdentifier = categoryIdentifier }
+        content.userInfo = userInfo
 
         let components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
         let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
@@ -64,6 +75,41 @@ nonisolated enum ReminderCopy {
     }
 }
 
+extension ReminderCopy {
+    /// What the Ricorrenze sheet says about the reminders: WHEN Billy notifies and WHERE to change it. It reads the
+    /// current preferences, so it is always true.
+    static func summary(enabled: Bool, leadDays: Int, minuteOfDay: Int, locale: Locale, calendar: Calendar = .current) -> String {
+        guard enabled else {
+            return String(localized: "I promemoria sono spenti. Per riaccenderli, apri Impostazioni.")
+        }
+        let time = ReminderSettings.timeText(minuteOfDay: minuteOfDay, locale: locale, calendar: calendar)
+        let when: String = switch leadDays {
+        case 0: String(localized: "il giorno stesso")
+        case 1: String(localized: "1 giorno prima")
+        default: String(localized: "\(leadDays) giorni prima")
+        }
+        return String(
+            localized: "Uscite: ti avviso \(when), alle \(time). Entrate: il giorno di paga, alla stessa ora. Per cambiare giorni e orario, apri Impostazioni.",
+            comment: "Reminders summary in the Ricorrenze sheet: first is when for expenses (\"3 giorni prima\"), second the time."
+        )
+    }
+
+    /// "È giorno di paga" on the day, "Ieri era giorno di paga" the day after.
+    static func payDayTitle(followUp: Bool) -> String {
+        followUp
+            ? String(localized: "Ieri era giorno di paga")
+            : String(localized: "È giorno di paga")
+    }
+
+    /// The name is what the user typed ("Stipendio"), so no article in front of it. The figure is the "usually" amount.
+    static func payDayBody(name: String, amount: Money, followUp: Bool, locale: Locale) -> String {
+        let figure = amount.formattedCompact(locale: locale)
+        return followUp
+            ? String(localized: "\(name) non è ancora registrato. Di solito sono \(figure): lo facciamo adesso?", comment: "Pay day follow-up: first is the name of the income, second its usual amount.")
+            : String(localized: "Quando registriamo \(name)? Di solito sono \(figure).", comment: "Pay day: first is the name of the income, second its usual amount.")
+    }
+}
+
 /// Applies a plan to the notification center: it replaces ALL of Billy's pending reminders with the plan,
 /// leaving any other notification alone. Planning from scratch every time keeps it simple and always right.
 struct ReminderScheduler {
@@ -78,8 +124,24 @@ struct ReminderScheduler {
         guard status == .authorized || status == .provisional else { return }
 
         for reminder in plan {
-            let body = ReminderCopy.body(name: reminder.name, amount: reminder.amount, daysBefore: reminder.daysBefore, locale: locale)
-            try? await center.schedule(identifier: reminder.identifier, title: "Billy", body: body, at: reminder.fireDate, calendar: calendar)
+            let title: String
+            let body: String
+            var category: String?
+            switch reminder.kind {
+            case .expense:
+                title = "Billy"
+                body = ReminderCopy.body(name: reminder.name, amount: reminder.amount, daysBefore: reminder.daysBefore, locale: locale)
+            case .payDay, .payDayFollowUp:
+                let followUp = reminder.kind == .payDayFollowUp
+                title = ReminderCopy.payDayTitle(followUp: followUp)
+                body = ReminderCopy.payDayBody(name: reminder.name, amount: reminder.amount, followUp: followUp, locale: locale)
+                category = PayDayAction.categoryIdentifier // the actions to answer right there
+            }
+            try? await center.schedule(
+                identifier: reminder.identifier, title: title, body: body,
+                categoryIdentifier: category, userInfo: [PayDayAction.ruleIDKey: reminder.ruleID],
+                at: reminder.fireDate, calendar: calendar
+            )
         }
     }
 }

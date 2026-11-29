@@ -234,7 +234,7 @@ private struct IncomeStep: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
                 BillySays("Perfetto. Adesso la cosa che mi aiuta di più: da dove arrivano i tuoi soldi?")
-                Text("Mi serve per prevedere i tuoi prossimi mesi e per avvisarti il giorno di paga.")
+                Text("Mi serve per prevedere i tuoi prossimi mesi e per avvisarti il giorno di paga: ti chiedo il permesso per le notifiche.")
                     .font(.subheadline)
                     .foregroundStyle(Palette.muted)
             }
@@ -305,6 +305,12 @@ private struct IncomeStep: View {
                 locale: locale
             )
             try context.saveOrRollback()
+            // Now there is a pay day to warn about: this is the moment to ask for the notifications, with a
+            // reason the user just gave us. Then the reminders are planned again.
+            Task {
+                if ReminderSettings.isEnabled() { await ReminderAuthorization.requestIfNeeded() }
+                NotificationCenter.default.post(name: .remindersNeedUpdate, object: nil)
+            }
         } catch let error as MovementDraft.ValidationError {
             problem = String(localized: error.message)
         } catch {

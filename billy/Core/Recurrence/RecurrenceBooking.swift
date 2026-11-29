@@ -40,12 +40,16 @@ enum RecurrenceBooking {
 
     /// Writes the due payment down as a real movement (dated on the due date, linked to the rule, with the rule's
     /// subcategory) and moves the rule to its next due date. Does not save the context.
-    /// - Parameter author: who paid; by default the current person of the household.
+    /// - Parameters:
+    ///   - author: who paid; by default the current person of the household.
+    ///   - amountCents: what really moved, when it is not the rule's amount (a pay that changes every month).
+    ///     The rule keeps its own amount: it stays the "usually" figure.
     @discardableResult
     static func book(
         _ rule: RecurringRule,
         in context: NSManagedObjectContext,
         author: Person? = nil,
+        amountCents: Int64? = nil,
         calendar: Calendar = .current
     ) throws -> Movement {
         guard let due = rule.nextDueDate else { throw BookingError.finished }
@@ -54,7 +58,7 @@ enum RecurrenceBooking {
 
         let movement = Movement(context: context)
         movement.kind = rule.kind
-        movement.amountCents = rule.amountCents
+        movement.amountCents = amountCents ?? rule.amountCents
         movement.category = rule.category
         movement.date = due
         movement.note = rule.name ?? ""
