@@ -108,7 +108,7 @@ Passo 5.5 (aggiunte ai grafici, prima del passo 6):
 
 ## Passo 7: accoglienza, entrata principale, Forecast (decisioni di Gian)
 
-- **Ordine**: 7a accoglienza a frasi (fatto); 7b notifica "È giorno di paga" con azioni (fatto); 7c motore del Forecast (puro, testato); 7d frase della Home con le cifre vere (via i segnaposto € 42 / € 516) e i Programmati in "In arrivo"; 7e "Posso permettermelo?", desideri, obiettivi. Una cosa alla volta.
+- **Ordine**: 7a accoglienza a frasi (fatto); 7b notifica "È giorno di paga" con azioni (fatto); 7c motore del Forecast (fatto: puro, testato); 7d frase della Home con le cifre vere (via i segnaposto € 42 / € 516) e i Programmati in "In arrivo"; 7e "Posso permettermelo?", desideri, obiettivi. Una cosa alla volta.
 - **L'entrata principale guida il Forecast**, quindi si chiede subito. Nessun campo nuovo nei dati: è una `RecurringRule` di tipo entrata (`IncomeSetup.makeRule`), mensile, categoria `entrate`.
 - **Le entrate non si registrano da sole**: `autoBook` è SEMPRE spento per le entrate (Billy non scrive un accredito non ancora arrivato; il giorno di paga chiede quanto è arrivato). Creare la regola non scrive nulla (target `.rule`): una paga già passata e NON arrivata compare come "Da registrare". L'unica eccezione è "già sul conto" (vedi l'accoglienza qui sotto).
 - **Entrata variabile** (giorno fisso, importo che cambia): l'importo inserito è "di solito". Per il Forecast si userà il **MINIMO degli ultimi 3 importi registrati** (prudente, vicino alla media salvo grossi cambi); finché non ci sono registrazioni vale l'importo "di solito". Chi non ha un'entrata (o non ha una data fissa) usa "Salta per ora" (il Forecast partirà dalla media dei mesi registrati).
@@ -119,6 +119,14 @@ Passo 5.5 (aggiunte ai grafici, prima del passo 6):
   - **Il passo si DERIVA dai dati** (`OnboardingStep.current`): ogni risposta si salva subito, chiudere l'app a metà riprende dal punto giusto. Flag personali in `UserDefaults`: `onboarding.inProgress` (la Home mostra l'accoglienza finché è accesa, finché non si tocca "Cominciamo") e `onboarding.incomeSkipped`. Chi ha già household e conti e non ha il flag (Gian) non la vede mai.
   - Il vecchio invito `HomeNoAccounts` non esiste più: un household senza conti riparte dal passo 2.
   - **Da fare**: carta di Billy nella Home ("Mi dici da dove arrivano i tuoi soldi?") per chi ha saltato l'entrata o per i dati già esistenti, con la stessa domanda del passo 3 in un foglio.
+- **Motore del Forecast (7c, fatto)**: `Core/Forecast/`, logica pura e testata (`ForecastTests`). `Forecast.run(input, from:, months:)` dà il saldo giorno per giorno (il giorno 0 è oggi, `months` almeno 1: 12 mesi = 366 punti). Regole di prodotto:
+  - Parte dal saldo LIQUIDO di oggi (niente risparmi, solo la valuta base) che ha GIÀ tutto ciò che è successo fino a oggi: un movimento di oggi non rientra tra i programmati.
+  - Le ricorrenze pesano alle loro scadenze (`RecurrenceSchedule`, fine rispettata); i movimenti programmati nel loro giorno (compresi i trasferimenti da/verso conti non liquidi).
+  - Il resto delle spese (spesa "variabile", cioè non ricorrente) pesa come la **media mensile degli ultimi 3 mesi completi** (`ForecastEstimates.variableMonthlyCents`: esclude i pagamenti legati a una ricorrenza, il mese in corso e i mesi prima del primo movimento), distribuita sui giorni con centesimi esatti (`giorno x mensile x 12 / 365` cumulativo: un anno fa esattamente 12 mesi). Il giorno 0 non la tocca.
+  - **Prudenza asimmetrica su ciò che è scaduto e non registrato**: una SPESA scaduta o di oggi conta nel giorno 0 (verrà pagata; al massimo 3 pagamenti arretrati per regola, così una regola dimenticata per anni non conta migliaia di pagamenti); un'ENTRATA no, finché non viene scritta (Billy non conta soldi non ancora arrivati).
+  - Entrata attesa = **minimo degli ultimi 3 importi registrati** di quella regola, altrimenti l'importo "di solito" (`ForecastEstimates.expectedIncome`).
+  - `ForecastResult.lowest(through:)` dà il punto più basso (a parità vince il giorno più vicino): è ciò che guarderà "Posso permettermelo?". `ForecastInput.adding(spendingCents:on:)` aggiunge la spesa da simulare.
+  - `ForecastSnapshot` è l'adattatore da Core Data (`input(for:)`, `run(for:)`). Non è ancora usato da nessuna schermata: arriva con 7d (frase della Home) e 7e.
 
 ## Modello commerciale e modalità di archiviazione (decisioni di Gian)
 
