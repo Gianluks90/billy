@@ -5,7 +5,6 @@
 
 import CoreData
 import SwiftUI
-import UserNotifications
 
 /// Recurring payments: what is due, what is coming, what is over, plus the reminder preferences.
 /// Shown in a sheet from the Movements tab.
@@ -32,6 +31,12 @@ struct RecurrencesView: View {
             }
         }
     }
+
+    // Only to tell the user what the reminders do right now: they are changed in the settings.
+    @AppStorage(ReminderSettings.enabledKey) private var remindersEnabled = ReminderSettings.defaultEnabled
+    @AppStorage(ReminderSettings.leadDaysKey) private var reminderLeadDays = ReminderSettings.defaultLeadDays
+    @AppStorage(ReminderSettings.timeKey) private var reminderMinuteOfDay = ReminderSettings.defaultMinuteOfDay
+    @Environment(\.locale) private var locale
 
     @State private var sheet: Sheet?
     @State private var ruleToDelete: RecurringRule?
@@ -102,14 +107,15 @@ struct RecurrencesView: View {
     private var list: some View {
         let today = Calendar.current.startOfDay(for: .now)
         return List {
+            // First: when Billy notifies and where to change it (the preferences are global: they live in the settings).
+            Text(reminderSummary)
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             ruleSection("Da registrare", rules: dueRules(today: today), today: today)
             ruleSection("In arrivo", rules: upcomingRules(today: today), today: today)
             ruleSection("Concluse", rules: finishedRules, today: today)
-            Section {
-                ReminderSettingsRows()
-            } header: {
-                Text("Promemoria")
-            }
         }
         .scrollContentBackground(.hidden)
     }
@@ -150,6 +156,12 @@ struct RecurrencesView: View {
     }
 
     // MARK: Data
+
+    private var reminderSummary: String {
+        ReminderCopy.summary(
+            enabled: remindersEnabled, leadDays: reminderLeadDays, minuteOfDay: reminderMinuteOfDay, locale: locale
+        )
+    }
 
     /// Due today or already late: waiting for the user's answer.
     private func dueRules(today: Date) -> [RecurringRule] {
@@ -257,48 +269,6 @@ private struct RuleRow: View {
         guard let next = rule.nextDueDate, let end = rule.endDate else { return nil }
         let count = rule.schedule.paymentCount(from: next, through: end)
         return count >= 1 ? count : nil
-    }
-}
-
-/// The reminder preferences. They are personal and live in `UserDefaults`, not in the shared data.
-private struct ReminderSettingsRows: View {
-    @AppStorage(ReminderSettings.enabledKey) private var isEnabled = ReminderSettings.defaultEnabled
-    @AppStorage(ReminderSettings.leadDaysKey) private var leadDays = ReminderSettings.defaultLeadDays
-
-    @State private var permission: UNAuthorizationStatus = .notDetermined
-
-    var body: some View {
-        Toggle("Avvisami prima delle scadenze", isOn: $isEnabled)
-            .task { permission = await SystemNotificationCenter().authorizationStatus() }
-            .onChange(of: isEnabled) { _, enabled in
-                Task {
-                    if enabled { permission = await ReminderAuthorization.requestIfNeeded() }
-                    NotificationCenter.default.post(name: .remindersNeedUpdate, object: nil)
-                }
-            }
-        if isEnabled {
-            Picker("Quando", selection: $leadDays) {
-                ForEach(ReminderSettings.leadDayOptions, id: \.self) { days in
-                    Text(label(forDays: days)).tag(days)
-                }
-            }
-            .onChange(of: leadDays) {
-                NotificationCenter.default.post(name: .remindersNeedUpdate, object: nil)
-            }
-        }
-        if isEnabled, permission == .denied {
-            Label("Le notifiche di Billy sono spente nelle impostazioni di sistema: attivale per ricevere i promemoria.", systemImage: "bell.slash")
-                .font(.footnote)
-                .foregroundStyle(Palette.muted)
-        }
-    }
-
-    private func label(forDays days: Int) -> LocalizedStringKey {
-        switch days {
-        case 0: "Il giorno stesso, alle 9"
-        case 1: "1 giorno prima, alle 9"
-        default: "\(days) giorni prima, alle 9"
-        }
     }
 }
 
