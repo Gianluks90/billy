@@ -31,6 +31,12 @@ struct HomeView: View {
 
     @State private var showsRecurrences = false
     @State private var showsPlanned = false
+    @State private var showsSettings = false
+
+    #if os(macOS)
+    // On the Mac the settings are the standard window (also ⌘,), not a sheet.
+    @Environment(\.openSettings) private var openSettings
+    #endif
 
     var body: some View {
         // Reading the results makes the dependency explicit: any insert, delete or edit re-evaluates the Home.
@@ -43,7 +49,14 @@ struct HomeView: View {
                     snapshot: HomeSnapshot(household: household),
                     onShowRecurrences: { showsRecurrences = true },
                     onShowPlanned: { showsPlanned = true },
-                    onShowCharts: onShowCharts
+                    onShowCharts: onShowCharts,
+                    onShowSettings: {
+                        #if os(macOS)
+                        openSettings()
+                        #else
+                        showsSettings = true
+                        #endif
+                    }
                 )
             } else {
                 OnboardingView()
@@ -55,6 +68,10 @@ struct HomeView: View {
             if let household = households.first {
                 RecurrencesView(household: household)
             }
+        }
+        // From the user's dot in the header. Only on iPhone and iPad: the Mac has its own settings window.
+        .sheet(isPresented: $showsSettings) {
+            SettingsView(onDone: { showsSettings = false })
         }
         // A planned movement in "In arrivo" opens the same screen as the Programmati row of the Movimenti tab.
         .sheet(isPresented: $showsPlanned) {

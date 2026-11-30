@@ -58,6 +58,8 @@ struct billyApp: App {
         }
         // The window can't be dragged smaller than the minimum size `RootView` asks for.
         .windowResizability(.contentMinSize)
+        // File > Nuovo movimento (⌘N).
+        .commands { NewMovementCommands() }
         // Days go by while the app is closed: when it comes back, plan the reminders again.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { reminders.scheduleSoon() }

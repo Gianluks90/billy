@@ -45,7 +45,12 @@ struct SettingsView: View {
     @State private var iCloudStatus: ICloudStatus
     private let fixedICloudStatus: ICloudStatus?
 
-    init(iCloudStatus: ICloudStatus? = nil) {
+    /// Set when the screen is shown as a sheet (from the user's dot on the Home): adds the "Fine" button.
+    /// Nil in the Mac settings window, which closes with its own button.
+    private let onDone: (() -> Void)?
+
+    init(iCloudStatus: ICloudStatus? = nil, onDone: (() -> Void)? = nil) {
+        self.onDone = onDone
         fixedICloudStatus = iCloudStatus
         _iCloudStatus = State(initialValue: iCloudStatus ?? .checking)
     }
@@ -84,6 +89,13 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .screenBackground()
             .navigationTitle("Impostazioni")
+            .toolbar {
+                if let onDone {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Fine", action: onDone)
+                    }
+                }
+            }
             .fileExporter(
                 isPresented: $isExporting,
                 item: exportItem,

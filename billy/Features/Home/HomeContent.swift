@@ -17,13 +17,15 @@ struct HomeContent: View {
     var onShowPlanned: () -> Void = {}
     /// Called when the user taps "Questo mese": the app opens the Charts tab.
     var onShowCharts: () -> Void = {}
+    /// Called when the user taps their dot: the settings open.
+    var onShowSettings: () -> Void = {}
 
     @Environment(\.locale) private var locale
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HomeHeader(people: snapshot.people)
+                HomeHeader(people: snapshot.people, onShowSettings: onShowSettings)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide))
@@ -129,9 +131,10 @@ struct HomeContent: View {
     }
 }
 
-/// Wordmark on the left, the people of the household on the right.
+/// Wordmark on the left, the people of the household on the right. The people are one button: it opens the settings.
 private struct HomeHeader: View {
     let people: [HomeSnapshot.PersonBadge]
+    let onShowSettings: () -> Void
 
     var body: some View {
         HStack {
@@ -139,15 +142,22 @@ private struct HomeHeader: View {
 
             Spacer()
 
-            // Overlapping avatars, each with a ring in the background color to separate them.
-            HStack(spacing: -10) {
-                ForEach(people) { person in
-                    AuthorBadge(initial: person.initial, colorHex: person.colorHex)
-                        .overlay(Circle().strokeBorder(Palette.bg, lineWidth: 3))
+            Button(action: onShowSettings) {
+                // Overlapping avatars, each with a ring in the background color to separate them.
+                HStack(spacing: -10) {
+                    ForEach(people) { person in
+                        AuthorBadge(initial: person.initial, colorHex: person.colorHex)
+                            .overlay(Circle().strokeBorder(Palette.bg, lineWidth: 3))
+                    }
                 }
+                // At least a finger wide, even with a single small avatar.
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: people.map(\.name).formatted()))
+            .accessibilityLabel(Text("Impostazioni"))
+            .accessibilityValue(Text(verbatim: people.map(\.name).formatted()))
         }
     }
 }

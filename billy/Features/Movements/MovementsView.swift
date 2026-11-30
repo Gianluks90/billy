@@ -33,6 +33,8 @@ struct MovementsView: View {
     @Environment(\.managedObjectContext) private var context
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.locale) private var locale
+    /// Opens the new movement form (owned by `RootView`).
+    @Environment(\.newMovement) private var newMovement
 
     private enum Sheet: Identifiable {
         case newMovement
@@ -224,10 +226,13 @@ struct MovementsView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        // On iPhone and iPad the "+" is next to the tab bar. The Mac has no such button: it stays here, next to the
+        // filter (⌘N works from every page, via the File menu).
+        #if os(macOS)
         ToolbarItem(placement: .primaryAction) {
-            Button("Nuovo movimento", systemImage: "plus") { sheet = .newMovement }
-                .keyboardShortcut("n", modifiers: .command)
+            Button("Nuovo movimento", systemImage: "plus") { newMovement() }
         }
+        #endif
         // A filter, not a way into the accounts (that is the "Conti" row): the icon is filled while it is active.
         ToolbarItem(placement: .primaryAction) {
             Menu {
