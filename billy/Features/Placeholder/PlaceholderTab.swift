@@ -20,7 +20,11 @@ struct PlaceholderTab: View {
     }
 }
 
+#if DEBUG
+
 #Preview("PlaceholderTab") {
     PlaceholderTab(title: "Movimenti", systemImage: "list.bullet")
         .previewScreen()
 }
+
+#endif

@@ -40,6 +40,8 @@ struct AmountText: View {
     }
 }
 
+#if DEBUG
+
 #Preview("AmountText") {
     VStack(alignment: .leading, spacing: 8) {
         AmountText(Money(cents: 1_248_000)).font(.largeTitle.bold())
@@ -51,3 +53,5 @@ struct AmountText: View {
     .font(.title3)
     .previewCanvas()
 }
+
+#endif

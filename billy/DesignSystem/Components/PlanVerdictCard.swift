@@ -140,6 +140,8 @@ private struct InstallmentsVerdictCard: View {
     }
 }
 
+#if DEBUG
+
 #Preview("PlanVerdictCard") {
     func installments(_ verdict: AffordVerdict, worst: Int64, lowest: Int64) -> PlanAnswer {
         .installments(InstallmentsAnswer(
@@ -158,3 +160,5 @@ private struct InstallmentsVerdictCard: View {
     }
     .previewCanvas()
 }
+
+#endif

@@ -453,6 +453,8 @@ private struct ProgressDots: View {
 
 // MARK: Previews
 
+#if DEBUG
+
 #Preview("Accoglienza · 1 nome") {
     OnboardingPreview(stage: .name)
 }
@@ -507,3 +509,5 @@ private struct OnboardingPreview: View {
             .previewScreen()
     }
 }
+
+#endif

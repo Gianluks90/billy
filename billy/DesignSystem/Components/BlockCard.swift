@@ -62,6 +62,8 @@ struct BlockCard<Content: View>: View {
     }
 }
 
+#if DEBUG
+
 #Preview("BlockCard") {
     VStack(spacing: Metrics.blockSpacing) {
         BlockCard {
@@ -77,3 +79,5 @@ struct BlockCard<Content: View>: View {
     .font(.headline)
     .previewCanvas()
 }
+
+#endif

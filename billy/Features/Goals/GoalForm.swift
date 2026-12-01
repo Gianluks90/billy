@@ -109,9 +109,13 @@ struct GoalForm: View {
     }
 }
 
+#if DEBUG
+
 #Preview("GoalForm") {
     let context = PersistenceController.preview.viewContext
     let household = (try? context.currentHousehold()) ?? Household(context: context)
     return GoalForm(household: household)
         .previewScreen()
 }
+
+#endif

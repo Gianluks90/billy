@@ -122,7 +122,11 @@ private struct Chip: View {
     }
 }
 
+#if DEBUG
+
 #Preview("LivingSentence") {
     LivingSentence("Tutto a posto, Gian. Oggi puoi spendere fino a **€ 42** e a fine mese ti restano **€ 516**.")
         .previewCanvas()
 }
+
+#endif

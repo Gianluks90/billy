@@ -151,6 +151,8 @@ private struct AccountListRow: View {
     }
 }
 
+#if DEBUG
+
 #Preview("AccountsView") {
     AccountsViewPreview()
         .previewScreen()
@@ -165,3 +167,5 @@ private struct AccountsViewPreview: View {
         }
     }
 }
+
+#endif

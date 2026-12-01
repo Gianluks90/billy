@@ -213,6 +213,8 @@ private struct ChartsContent: View {
     }
 }
 
+#if DEBUG
+
 #Preview("Dati · chiaro · viola") {
     ChartsView().previewScreen(accent: .violet, appearance: .light)
 }
@@ -224,3 +226,5 @@ private struct ChartsContent: View {
 #Preview("Dati · vuoto") {
     ChartsEmptyState().previewScreen()
 }
+
+#endif

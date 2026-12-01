@@ -59,6 +59,8 @@ struct StatBlock: View {
     }
 }
 
+#if DEBUG
+
 #Preview("StatBlock") {
     HStack(alignment: .top, spacing: Metrics.blockSpacing) {
         StatBlock(label: "Totale", value: Money(cents: 1_248_000), caption: "su 4 conti")
@@ -66,3 +68,5 @@ struct StatBlock: View {
     }
     .previewCanvas()
 }
+
+#endif

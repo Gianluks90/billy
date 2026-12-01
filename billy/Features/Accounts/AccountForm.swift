@@ -125,6 +125,8 @@ struct AccountForm: View {
     }
 }
 
+#if DEBUG
+
 #Preview("AccountForm · nuovo") {
     AccountFormPreview(editingAccountNamed: nil)
         .previewScreen()
@@ -148,3 +150,5 @@ private struct AccountFormPreview: View {
         }
     }
 }
+
+#endif

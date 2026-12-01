@@ -49,6 +49,8 @@ struct MovementRow: View {
     }
 }
 
+#if DEBUG
+
 #Preview("MovementRow") {
     VStack(spacing: 16) {
         MovementRow(kind: .expense, category: .cibo, title: "Pizzeria", subtitle: "Carta · Gian", amount: Money(cents: 4_850))
@@ -57,3 +59,5 @@ struct MovementRow: View {
     }
     .previewCanvas()
 }
+
+#endif

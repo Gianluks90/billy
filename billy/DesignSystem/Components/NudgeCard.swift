@@ -60,6 +60,8 @@ struct NudgeCard: View {
     }
 }
 
+#if DEBUG
+
 #Preview("NudgeCard") {
     NudgeCard(
         message: "Ristorante: € 186 questa settimana, il doppio del solito. Non starai esagerando?",
@@ -70,3 +72,5 @@ struct NudgeCard: View {
     )
     .previewCanvas()
 }
+
+#endif

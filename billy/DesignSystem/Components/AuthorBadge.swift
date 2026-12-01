@@ -43,6 +43,8 @@ struct AuthorBadge: View {
     }
 }
 
+#if DEBUG
+
 #Preview("AuthorBadge") {
     HStack(spacing: 12) {
         AuthorBadge(initial: "G", colorHex: "4B2FF0")
@@ -52,3 +54,5 @@ struct AuthorBadge: View {
     }
     .previewCanvas()
 }
+
+#endif

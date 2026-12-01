@@ -124,6 +124,8 @@ struct MonthlyBarChart: View {
     }
 }
 
+#if DEBUG
+
 #Preview("MonthlyBarChart") {
     let calendar = Calendar.current
     let start = ChartData.startOfMonth(.now)
@@ -144,3 +146,5 @@ struct MonthlyBarChart: View {
     }
     .previewCanvas()
 }
+
+#endif

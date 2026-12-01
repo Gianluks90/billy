@@ -95,6 +95,8 @@ private struct ProfileRows: View {
     }
 }
 
+#if DEBUG
+
 #Preview("Profilo") {
     Form { ProfileSettingsSection() }
         .formStyle(.grouped)
@@ -102,3 +104,5 @@ private struct ProfileRows: View {
         .screenBackground()
         .previewScreen()
 }
+
+#endif

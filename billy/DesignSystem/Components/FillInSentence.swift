@@ -159,6 +159,8 @@ extension View {
     }
 }
 
+#if DEBUG
+
 #Preview("FillInSentence") {
     FillInSentencePreview()
         .previewScreen()
@@ -185,3 +187,5 @@ private struct FillInSentencePreview: View {
         .padding()
     }
 }
+
+#endif

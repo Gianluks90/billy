@@ -133,6 +133,8 @@ struct CategoryRingChart: View {
     }
 }
 
+#if DEBUG
+
 #Preview("CategoryRingChart") {
     BlockCard {
         CategoryRingChart(
@@ -149,3 +151,5 @@ struct CategoryRingChart: View {
     }
     .previewCanvas()
 }
+
+#endif

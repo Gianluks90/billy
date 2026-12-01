@@ -132,6 +132,8 @@ private struct PlannedRow: View {
     }
 }
 
+#if DEBUG
+
 #Preview("PlannedMovementsView") {
     PlannedMovementsViewPreview()
         .previewScreen()
@@ -171,3 +173,5 @@ private struct PlannedMovementsViewPreview: View {
             .environment(\.managedObjectContext, context)
     }
 }
+
+#endif

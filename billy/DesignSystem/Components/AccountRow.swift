@@ -44,6 +44,8 @@ struct AccountRow: View {
     }
 }
 
+#if DEBUG
+
 #Preview("AccountRow") {
     VStack(spacing: 16) {
         AccountRow(kind: .bank, name: "Conto principale", balance: Money(cents: 361_150), isSavings: false)
@@ -53,3 +55,5 @@ struct AccountRow: View {
     }
     .previewCanvas()
 }
+
+#endif

@@ -272,6 +272,8 @@ private struct RuleRow: View {
     }
 }
 
+#if DEBUG
+
 #Preview("RecurrencesView") {
     RecurrencesViewPreview()
         .previewScreen()
@@ -286,3 +288,5 @@ private struct RecurrencesViewPreview: View {
         }
     }
 }
+
+#endif

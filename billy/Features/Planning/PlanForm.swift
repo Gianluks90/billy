@@ -241,9 +241,13 @@ struct PlanForm: View {
     }
 }
 
+#if DEBUG
+
 #Preview("PlanForm") {
     let context = PersistenceController.preview.viewContext
     let household = (try? context.currentHousehold()) ?? Household(context: context)
     return PlanForm(household: household)
         .previewScreen()
 }
+
+#endif

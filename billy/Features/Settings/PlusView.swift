@@ -48,9 +48,13 @@ struct PlusView: View {
     }
 }
 
+#if DEBUG
+
 #Preview("Billy Plus") {
     let store = EntitlementStore()
     return PlusView()
         .environment(PurchaseObserver(entitlements: store))
         .previewScreen()
 }
+
+#endif

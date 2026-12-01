@@ -106,6 +106,8 @@ struct RootView: View {
     #endif
 }
 
+#if DEBUG
+
 #Preview("RootView · iPhone") {
     let store = EntitlementStore()
     return RootView()
@@ -113,3 +115,5 @@ struct RootView: View {
         .environment(PurchaseObserver(entitlements: store))
         .previewScreen(accent: .violet, appearance: .light)
 }
+
+#endif

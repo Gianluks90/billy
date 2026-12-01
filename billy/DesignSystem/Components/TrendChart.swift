@@ -163,6 +163,8 @@ private struct LegendItem: View {
     }
 }
 
+#if DEBUG
+
 #Preview("TrendChart") {
     let calendar = Calendar.current
     let start = ChartData.startOfMonth(.now)
@@ -183,3 +185,5 @@ private struct LegendItem: View {
     }
     .previewCanvas()
 }
+
+#endif

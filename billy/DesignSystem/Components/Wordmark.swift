@@ -21,7 +21,11 @@ struct Wordmark: View {
     }
 }
 
+#if DEBUG
+
 #Preview("Wordmark") {
     Wordmark()
         .previewCanvas()
 }
+
+#endif

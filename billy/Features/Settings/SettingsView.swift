@@ -365,6 +365,8 @@ struct SettingsView: View {
     private static let subscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
 }
 
+#if DEBUG
+
 #Preview("Impostazioni · gratuito") {
     let store = EntitlementStore()
     return SettingsView(iCloudStatus: .available)
@@ -381,3 +383,5 @@ struct SettingsView: View {
         .environment(PurchaseObserver(entitlements: store))
         .previewScreen()
 }
+
+#endif

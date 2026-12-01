@@ -154,7 +154,11 @@ private struct GoalCard: View {
     }
 }
 
+#if DEBUG
+
 #Preview("GoalsView") {
     GoalsView()
         .previewScreen()
 }
+
+#endif

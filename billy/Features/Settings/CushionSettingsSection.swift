@@ -64,6 +64,8 @@ struct CushionSettingsSection: View {
     }
 }
 
+#if DEBUG
+
 #Preview("Cuscinetto") {
     Form { CushionSettingsSection() }
         .formStyle(.grouped)
@@ -71,3 +73,5 @@ struct CushionSettingsSection: View {
         .screenBackground()
         .previewScreen()
 }
+
+#endif

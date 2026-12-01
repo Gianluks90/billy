@@ -168,6 +168,8 @@ private struct LegendSwatch: View {
     }
 }
 
+#if DEBUG
+
 #Preview("MonthlyFlowChart") {
     let calendar = Calendar.current
     let start = ChartData.startOfMonth(.now)
@@ -186,3 +188,5 @@ private struct LegendSwatch: View {
     }
     .previewCanvas()
 }
+
+#endif

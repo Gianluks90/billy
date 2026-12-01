@@ -120,6 +120,8 @@ struct AffordVerdictCard: View {
     }
 }
 
+#if DEBUG
+
 #Preview("AffordVerdictCard") {
     func answer(_ verdict: AffordVerdict, lowest: Int64) -> AffordAnswer {
         let day = ForecastDay(date: .now, balanceCents: lowest)
@@ -136,3 +138,5 @@ struct AffordVerdictCard: View {
     }
     .previewCanvas()
 }
+
+#endif

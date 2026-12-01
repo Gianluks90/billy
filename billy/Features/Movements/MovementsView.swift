@@ -442,7 +442,11 @@ private struct MovementListRow: View {
     }
 }
 
+#if DEBUG
+
 #Preview("MovementsView") {
     MovementsView()
         .previewScreen()
 }
+
+#endif

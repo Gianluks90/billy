@@ -37,6 +37,8 @@ struct CategoryIcon: View {
     }
 }
 
+#if DEBUG
+
 #Preview("CategoryIcon") {
     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 16) {
         ForEach(CategoryCode.allCases, id: \.self) { category in
@@ -56,3 +58,5 @@ struct CategoryIcon: View {
     }
     .previewCanvas()
 }
+
+#endif

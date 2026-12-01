@@ -88,6 +88,8 @@ struct ReminderSettingsSection: View {
     }
 }
 
+#if DEBUG
+
 #Preview("Promemoria") {
     Form { ReminderSettingsSection() }
         .formStyle(.grouped)
@@ -95,3 +97,5 @@ struct ReminderSettingsSection: View {
         .screenBackground()
         .previewScreen()
 }
+
+#endif

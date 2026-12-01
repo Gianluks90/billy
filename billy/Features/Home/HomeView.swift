@@ -97,6 +97,8 @@ struct HomeView: View {
     }
 }
 
+#if DEBUG
+
 #Preview("Home · chiaro · viola") {
     HomeView().previewScreen(accent: .violet, appearance: .light)
 }
@@ -120,3 +122,5 @@ struct HomeView: View {
 #Preview("Home · larghezza iPhone", traits: .fixedLayout(width: 393, height: 1000)) {
     HomeView().previewScreen(accent: .violet, appearance: .light)
 }
+
+#endif

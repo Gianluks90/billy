@@ -65,6 +65,8 @@ struct GoalProgressBlock: View {
     }
 }
 
+#if DEBUG
+
 #Preview("GoalProgressBlock") {
     GoalProgressBlock(
         title: "Vacanza",
@@ -74,3 +76,5 @@ struct GoalProgressBlock: View {
     )
     .previewCanvas()
 }
+
+#endif

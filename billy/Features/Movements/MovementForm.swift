@@ -344,6 +344,8 @@ struct MovementForm: View {
     }
 }
 
+#if DEBUG
+
 #Preview("MovementForm · nuovo") {
     MovementFormPreview(editingNote: nil)
         .previewScreen()
@@ -374,3 +376,5 @@ private struct MovementFormPreview: View {
         }
     }
 }
+
+#endif
