@@ -192,6 +192,16 @@ enum PreviewData {
         goal.deadline = daysFromNow(150)
         goal.household = household
 
+        // A planned purchase: a fridge in installments, not counted anywhere until it is activated.
+        let plan = PlannedPurchase(context: context)
+        plan.name = "Frigorifero"
+        plan.payment = .installments
+        plan.installmentCount = 12
+        plan.installmentCents = 8_500
+        plan.priceCents = 102_000
+        plan.startDate = calendar.startOfDay(for: daysFromNow(20))
+        plan.household = household
+
         // Wishlist
         func makeWish(_ name: String, cents: Int64, priority: Int16) {
             let item = WishlistItem(context: context)

@@ -5,7 +5,8 @@
 //  The pay cycle: from one pay day to the next. "How much of THIS pay is left?" Not "how much is in the account":
 //  money from older months does not enter the picture. Pure logic, no Core Data.
 //
-//    left = pay of the cycle - spent since the pay day - what is still due before the next pay day - cushion
+//    left = pay of the cycle - spent since the pay day - what is still due before the next pay day
+//           - set aside for goals during the cycle - cushion
 //    today = left / days up to the next pay day (today included)
 //
 //  Only the main income anchors the cycle. Other incomes don't add to the budget (a personalization for later).
@@ -32,6 +33,9 @@ nonisolated struct PayCycleInput: Equatable, Sendable {
     var spending: [SpendingSample]
     /// What the forecast knows about what is still to come. Only its expenses count here.
     var upcoming: ForecastInput
+    /// Money set aside for goals, whatever its date: the cycle only takes out what was set aside since the pay day
+    /// (the earlier deposits were already counted in the cycles that went by).
+    var setAside: [DepositSample] = []
 }
 
 nonisolated struct PayCycle: Equatable, Sendable {
@@ -43,6 +47,8 @@ nonisolated struct PayCycle: Equatable, Sendable {
     let spentCents: Int64
     /// Recurring payments and planned expenses between today and the next pay day (late ones included).
     let stillDueCents: Int64
+    /// Put aside for goals since the pay day, net of what was taken back.
+    let setAsideCents: Int64
     /// Days up to the next pay day, today included (at least 1).
     let daysLeft: Int
     /// What is left of the pay. It CAN be negative: then the cycle does not add up.
@@ -91,10 +97,17 @@ nonisolated struct PayCycle: Equatable, Sendable {
         let lastDay = calendar.date(byAdding: .day, value: -1, to: nextPay) ?? nextPay
         let stillDue = max(0, -(forecast.balance(on: lastDay, calendar: calendar) ?? 0))
 
-        let left = pay - spent - stillDue - max(0, cushionCents)
+        let setAside = input.setAside
+            .filter { sample in
+                let day = calendar.startOfDay(for: sample.date)
+                return day >= start && day <= today
+            }
+            .reduce(Int64(0)) { $0 + $1.cents }
+
+        let left = pay - spent - stillDue - setAside - max(0, cushionCents)
         let daysLeft = max(1, calendar.dateComponents([.day], from: today, to: nextPay).day ?? 1)
         return PayCycle(
-            start: start, end: nextPay, payCents: pay, spentCents: spent, stillDueCents: stillDue,
+            start: start, end: nextPay, payCents: pay, spentCents: spent, stillDueCents: stillDue, setAsideCents: setAside,
             daysLeft: daysLeft, leftCents: left, spendTodayCents: max(0, left) / Int64(daysLeft)
         )
     }

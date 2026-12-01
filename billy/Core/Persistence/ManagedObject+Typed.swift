@@ -100,6 +100,37 @@ extension RecurringRule {
     }
 }
 
+extension Goal {
+    /// The deposits, oldest first (the same order everywhere, so the same data always gives the same backup).
+    var sortedDeposits: [GoalDeposit] {
+        ((deposits as? Set<GoalDeposit>) ?? []).sorted {
+            ($0.date ?? .distantPast, $0.amountCents) < ($1.date ?? .distantPast, $1.amountCents)
+        }
+    }
+
+    /// Put aside so far: what the goal started with plus every deposit (taken-back money counts negative), never
+    /// below zero.
+    var totalSavedCents: Int64 {
+        let deposited = ((deposits as? Set<GoalDeposit>) ?? []).reduce(Int64(0)) { $0 + $1.amountCents }
+        return max(0, savedCents + deposited)
+    }
+}
+
+extension PlannedPurchase {
+    var payment: PlanPayment {
+        get { PlanPayment(rawValue: paymentRaw ?? "") ?? .once }
+        set { paymentRaw = newValue.rawValue }
+    }
+
+    /// Everything that will go out: the whole price at once, or the down payment plus every installment.
+    var totalCents: Int64 {
+        switch payment {
+        case .once: priceCents
+        case .installments: downPaymentCents + Int64(installmentCount) * installmentCents
+        }
+    }
+}
+
 extension WishlistItem {
     var status: WishlistStatus {
         get { WishlistStatus(rawValue: statusRaw ?? "") ?? .wanted }

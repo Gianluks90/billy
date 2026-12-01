@@ -3,6 +3,7 @@
 //  billyTests
 //
 
+import CoreData
 import Foundation
 import Testing
 @testable import billy
@@ -320,8 +321,20 @@ struct ChartsSnapshotTests {
     }
 
     @Test func theSampleIncomeIsTheSalary() throws {
-        let snapshot = ChartsSnapshot(household: try household())
-        let totals = ChartData.monthlyTotals(snapshot.movements, kind: .income, currencyCode: "EUR", months: 6, now: .now)
+        // A FIXED day in the middle of the month, with a sample of its own. The sample has a salary "7 days ago"
+        // besides the monthly ones of the 27th: in the first week of a month that one lands in the PREVIOUS month,
+        // which then has two salaries. With the real date this test failed on the 1st of December.
+        let now = Date(timeIntervalSince1970: 1_800_000_000) // January 15, 2027
+        let model = PersistenceController.preview.container.managedObjectModel
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
+        try coordinator.addPersistentStore(ofType: NSInMemoryStoreType, configurationName: nil, at: nil, options: nil)
+        let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+        let sample = PreviewData.populate(context, now: now)
+        try context.save()
+
+        let snapshot = ChartsSnapshot(household: sample)
+        let totals = ChartData.monthlyTotals(snapshot.movements, kind: .income, currencyCode: "EUR", months: 6, now: now)
         // The salary of the five earlier months is the same every time.
         let earlier = totals.dropLast().map(\.cents)
         #expect(earlier.dropFirst().allSatisfy { $0 == 190_000 })

@@ -58,6 +58,13 @@ struct PaletteContrastTests {
         #expect(PaletteRGB.positiveDark.contrastRatio(with: PaletteRGB.cardDark) >= 4.5)
     }
 
+    @Test func verdictColorsAreReadableOnCards() {
+        #expect(PaletteRGB.cautionLight.contrastRatio(with: PaletteRGB.cardLight) >= 4.5)
+        #expect(PaletteRGB.cautionDark.contrastRatio(with: PaletteRGB.cardDark) >= 4.5)
+        #expect(PaletteRGB.negativeLight.contrastRatio(with: PaletteRGB.cardLight) >= 4.5)
+        #expect(PaletteRGB.negativeDark.contrastRatio(with: PaletteRGB.cardDark) >= 4.5)
+    }
+
     @Test func inkIsReadableOnCards() {
         #expect(PaletteRGB.inkLight.contrastRatio(with: PaletteRGB.cardLight) >= 4.5)
         #expect(PaletteRGB.inkDark.contrastRatio(with: PaletteRGB.cardDark) >= 4.5)

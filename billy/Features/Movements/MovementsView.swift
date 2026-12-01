@@ -30,6 +30,9 @@ struct MovementsView: View {
     @FetchRequest(sortDescriptors: [])
     private var recurringRules: FetchedResults<RecurringRule>
 
+    @FetchRequest(sortDescriptors: [])
+    private var plannedPurchases: FetchedResults<PlannedPurchase>
+
     @Environment(\.managedObjectContext) private var context
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.locale) private var locale
@@ -41,6 +44,7 @@ struct MovementsView: View {
         case editMovement(Movement)
         case accounts
         case recurrences
+        case plans
         case planned
 
         var id: String {
@@ -49,6 +53,7 @@ struct MovementsView: View {
             case .editMovement(let movement): movement.objectID.uriRepresentation().absoluteString
             case .accounts: "accounts"
             case .recurrences: "recurrences"
+            case .plans: "plans"
             case .planned: "planned"
             }
         }
@@ -98,6 +103,8 @@ struct MovementsView: View {
                     AccountsView(household: household, onChanged: { savedCount += 1 })
                 case .recurrences:
                     RecurrencesView(household: household, onChanged: { savedCount += 1 })
+                case .plans:
+                    PlansView(household: household, onChanged: { savedCount += 1 })
                 case .planned:
                     PlannedMovementsView(household: household, account: accountFilter, onChanged: { savedCount += 1 })
                 }
@@ -164,12 +171,23 @@ struct MovementsView: View {
                     subtitle: recurrencesSubtitle,
                     badge: dueRecurrenceCount
                 ) { sheet = .recurrences }
+                // Only while there is a plan: they are created from the Obiettivi tab, and count for nothing until
+                // they are activated.
+                if !plannedPurchases.isEmpty {
+                    ManageRow(
+                        symbolName: "checklist",
+                        tint: CategoryCode.svago.tintRGB,
+                        title: "Pianificati",
+                        subtitle: plansSubtitle,
+                        badge: 0
+                    ) { sheet = .plans }
+                }
                 // Only while there is something planned: a single one-off in the future is not a recurrence.
                 if !plannedMovements.isEmpty {
                     ManageRow(
                         symbolName: "calendar.badge.clock",
                         tint: CategoryCode.altro.tintRGB,
-                        title: "Programmati",
+                        title: "Futuri",
                         subtitle: plannedSubtitle,
                         badge: 0
                     ) { sheet = .planned }
@@ -230,7 +248,7 @@ struct MovementsView: View {
         // filter (⌘N works from every page, via the File menu).
         #if os(macOS)
         ToolbarItem(placement: .primaryAction) {
-            Button("Nuovo movimento", systemImage: "plus") { newMovement() }
+            Button("Nuovo movimento", systemImage: "plus") { newMovement.perform() }
         }
         #endif
         // A filter, not a way into the accounts (that is the "Conti" row): the icon is filled while it is active.
@@ -290,6 +308,13 @@ struct MovementsView: View {
         }
     }
 
+    private var plansSubtitle: LocalizedStringResource {
+        switch plannedPurchases.count {
+        case 1: "1 spesa in valutazione"
+        case let count: "\(count) spese in valutazione"
+        }
+    }
+
     /// Recurring payments waiting for the user's answer (due today or late).
     private var dueRecurrenceCount: Int {
         recurringRules.filter { $0.isDue() }.count
@@ -307,7 +332,7 @@ struct MovementsView: View {
         return movements.filter { $0.account == accountFilter || $0.destinationAccount == accountFilter }
     }
 
-    /// What has happened up to today: the day list. Planned movements live in their own "Programmati" screen.
+    /// What has happened up to today: the day list. Planned movements live in their own "Futuri" screen.
     private var happenedMovements: [Movement] {
         filteredMovements.filter { !$0.isPlanned() }
     }

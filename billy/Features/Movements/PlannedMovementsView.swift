@@ -7,7 +7,7 @@ import CoreData
 import SwiftUI
 
 /// The movements dated after today: planned, not happened yet, so they don't count in any total until their day.
-/// Shown in a sheet from the "Programmati" row of the Movements tab, which only exists while there is something here.
+/// Shown in a sheet from the "Futuri" row of the Movements tab, which only exists while there is something here.
 /// They live apart from the others on purpose: the main list is what has happened.
 struct PlannedMovementsView: View {
     let household: Household
@@ -29,7 +29,7 @@ struct PlannedMovementsView: View {
             Group {
                 if days.isEmpty {
                     ContentUnavailableView(
-                        "Niente in programma",
+                        "Nessun movimento futuro",
                         systemImage: "calendar.badge.clock",
                         description: Text("Un movimento con una data futura compare qui e conta solo dal suo giorno.")
                     )
@@ -38,7 +38,7 @@ struct PlannedMovementsView: View {
                 }
             }
             .screenBackground()
-            .navigationTitle("Programmati")
+            .navigationTitle("Futuri")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif

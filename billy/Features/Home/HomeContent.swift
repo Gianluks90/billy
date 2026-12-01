@@ -13,7 +13,7 @@ struct HomeContent: View {
     let snapshot: HomeSnapshot
     /// Called when the user taps the next payment: the Home opens the recurring payments.
     var onShowRecurrences: () -> Void = {}
-    /// Called when the user taps a planned movement in "In arrivo": the Home opens the Programmati.
+    /// Called when the user taps a planned movement in "In arrivo": the Home opens the Futuri.
     var onShowPlanned: () -> Void = {}
     /// Called when the user taps "Questo mese": the app opens the Charts tab.
     var onShowCharts: () -> Void = {}
@@ -67,7 +67,7 @@ struct HomeContent: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Apre i grafici")
+                    .accessibilityHint("Apre i dati")
 
                     if let goal = snapshot.goal {
                         GoalProgressBlock(
@@ -146,7 +146,7 @@ private struct HomeHeader: View {
                 // Overlapping avatars, each with a ring in the background color to separate them.
                 HStack(spacing: -10) {
                     ForEach(people) { person in
-                        AuthorBadge(initial: person.initial, colorHex: person.colorHex)
+                        AuthorBadge(initial: person.initial, colorHex: person.colorHex, photoData: person.photoData)
                             .overlay(Circle().strokeBorder(Palette.bg, lineWidth: 3))
                     }
                 }
@@ -191,7 +191,7 @@ private struct HomeStats: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(nextDue.source == .planned ? "Apre i movimenti programmati" : "Apre le ricorrenze")
+                .accessibilityHint(nextDue.source == .planned ? "Apre i movimenti futuri" : "Apre le ricorrenze")
             }
         }
     }

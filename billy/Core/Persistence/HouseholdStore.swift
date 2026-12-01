@@ -55,6 +55,7 @@ enum HouseholdSetup {
     static func createIfNeeded(
         userName: String,
         colorHex: String,
+        photoData: Data? = nil,
         in context: NSManagedObjectContext
     ) throws -> Household {
         if let existing = try context.currentHousehold() { return existing }
@@ -67,6 +68,7 @@ enum HouseholdSetup {
         person.name = name
         person.initial = name.first.map { String($0).uppercased() } ?? ""
         person.colorHex = colorHex
+        person.photoData = photoData
         person.household = household
 
         try context.saveOrRollback()

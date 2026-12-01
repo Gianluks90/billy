@@ -12,7 +12,7 @@ import Testing
 struct PersistenceModelTests {
     private let expectedEntities: Set<String> = [
         "Household", "Person", "Account", "Movement", "Subcategory",
-        "RecurringRule", "Goal", "WishlistItem", "ExaggerationRule"
+        "RecurringRule", "Goal", "GoalDeposit", "PlannedPurchase", "WishlistItem", "ExaggerationRule"
     ]
 
     private var model: NSManagedObjectModel {

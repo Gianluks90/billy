@@ -65,11 +65,11 @@ struct RootView: View {
             Tab("Movimenti", systemImage: "list.bullet", value: AppTab.movements) {
                 MovementsView()
             }
-            Tab("Grafici", systemImage: "chart.bar.xaxis", value: AppTab.charts) {
+            Tab("Dati", systemImage: "chart.bar.xaxis", value: AppTab.charts) {
                 ChartsView()
             }
             Tab("Obiettivi", systemImage: "target", value: AppTab.goals) {
-                PlaceholderTab(title: "Obiettivi", systemImage: "target")
+                GoalsView()
             }
             // The settings are not a tab: they open from the user's dot on the Home (on the Mac, the usual
             // window: Billy > Settings, or ⌘,; see `billyApp`).
@@ -91,8 +91,8 @@ struct RootView: View {
         .sensoryFeedback(.success, trigger: savedCount)
         // One action for everyone: the Mac toolbar button (environment) and the ⌘N menu item (focused value, nil
         // while there is nothing to add to: the item turns gray).
-        .environment(\.newMovement) { showsNewMovement = true }
-        .focusedSceneValue(\.newMovement, canAddMovement ? { showsNewMovement = true } : nil)
+        .environment(\.newMovement, NewMovementAction { showsNewMovement = true })
+        .focusedSceneValue(\.newMovement, canAddMovement ? NewMovementAction { showsNewMovement = true } : nil)
         #if os(macOS)
         // Below this the sidebar and the content squash each other. Only the Mac has resizable windows
         // like this: on iPad the system decides the size (split view, Stage Manager).

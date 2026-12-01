@@ -37,6 +37,7 @@ struct MovementForm: View {
         editing: Movement? = nil,
         editingRule: RecurringRule? = nil,
         startsRepeating: Bool = false,
+        prefill: MovementDraft? = nil,
         onSaved: @escaping () -> Void = {}
     ) {
         self.household = household
@@ -50,6 +51,9 @@ struct MovementForm: View {
             initial = MovementDraft(rule: editingRule)
         } else if let editing {
             initial = MovementDraft(movement: editing)
+        } else if let prefill {
+            // A new movement that starts already filled in (activating a planned purchase).
+            initial = prefill
         } else {
             initial = MovementDraft(household: household)
             if startsRepeating { initial.repeatFrequency = .monthly }

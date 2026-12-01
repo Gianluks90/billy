@@ -138,11 +138,30 @@ enum PayCycleSnapshot {
         let input = PayCycleInput(
             usualPayCents: rule.amountCents, nextPayDate: nextPay, schedule: rule.schedule,
             registeredPays: registered, spending: spending,
-            upcoming: ForecastSnapshot.input(for: household, now: now, calendar: calendar)
+            upcoming: ForecastSnapshot.input(for: household, now: now, calendar: calendar),
+            setAside: GoalSnapshot.deposits(of: household)
         )
         if let cycle = PayCycle.make(input, now: now, cushionCents: cushionCents, calendar: calendar) {
             return .running(cycle)
         }
         return .waitingForPay
+    }
+}
+
+/// The goals of the household, from Core Data.
+enum GoalSnapshot {
+    /// Every deposit of every goal, as plain values (a deposit without a date is left out: it can't be placed in a cycle).
+    static func deposits(of household: Household) -> [DepositSample] {
+        ((household.goals as? Set<Goal>) ?? []).flatMap { goal in
+            goal.sortedDeposits.compactMap { deposit in
+                deposit.date.map { DepositSample(date: $0, cents: deposit.amountCents) }
+            }
+        }
+    }
+
+    /// All the money set aside across the goals, today: what is not really free to spend even if it still sits in
+    /// the accounts.
+    static func totalSavedCents(of household: Household) -> Int64 {
+        ((household.goals as? Set<Goal>) ?? []).reduce(Int64(0)) { $0 + $1.totalSavedCents }
     }
 }

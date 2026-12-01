@@ -16,7 +16,9 @@ import Foundation
 /// The shape of the JSON file. Plain `Codable` structs: think of them as the TypeScript interfaces of the backup.
 /// Enum values are kept as the raw strings stored in the database, so a case added in the future survives a round trip.
 nonisolated enum Backup {
-    static let currentVersion = 1
+    /// 2: goals carry their deposits. 3: planned purchases. 4: the profile photo. Older files still read (without
+    /// what they predate); a NEWER file is refused, so a photo is never silently dropped.
+    static let currentVersion = 4
 
     struct File: Codable, Equatable, Sendable {
         var formatVersion: Int
@@ -30,6 +32,8 @@ nonisolated enum Backup {
         var goals: [GoalRecord]
         var wishlistItems: [WishlistItemRecord]
         var exaggerationRules: [ExaggerationRuleRecord]
+        /// Version 3. Optional so that a file written before it (no such key) still reads.
+        var plannedPurchases: [PlannedPurchaseRecord]?
     }
 
     /// `userRecordID` is left out on purpose: it names an iCloud account, and a backup can land on another one.
@@ -38,6 +42,8 @@ nonisolated enum Backup {
         var name: String
         var initial: String
         var colorHex: String
+        /// Version 4. A small square JPEG (see `ProfilePhoto`), written as text in the file.
+        var photoData: Data?
     }
 
     struct AccountRecord: Codable, Equatable, Sendable {
@@ -91,6 +97,41 @@ nonisolated enum Backup {
         var targetCents: Int64
         var savedCents: Int64
         var deadline: Date?
+        var deposits: [GoalDepositRecord]
+
+        init(name: String, targetCents: Int64, savedCents: Int64, deadline: Date?, deposits: [GoalDepositRecord] = []) {
+            self.name = name
+            self.targetCents = targetCents
+            self.savedCents = savedCents
+            self.deadline = deadline
+            self.deposits = deposits
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decode(String.self, forKey: .name)
+            targetCents = try container.decode(Int64.self, forKey: .targetCents)
+            savedCents = try container.decode(Int64.self, forKey: .savedCents)
+            deadline = try container.decodeIfPresent(Date.self, forKey: .deadline)
+            // Files of version 1 have no deposits.
+            deposits = try container.decodeIfPresent([GoalDepositRecord].self, forKey: .deposits) ?? []
+        }
+    }
+
+    /// Money put aside for a goal (or taken back, with a negative amount), on a day.
+    struct GoalDepositRecord: Codable, Equatable, Sendable {
+        var date: Date?
+        var amountCents: Int64
+    }
+
+    struct PlannedPurchaseRecord: Codable, Equatable, Sendable {
+        var name: String
+        var priceCents: Int64
+        var payment: String
+        var installmentCount: Int16
+        var installmentCents: Int64
+        var downPaymentCents: Int64
+        var startDate: Date?
     }
 
     struct WishlistItemRecord: Codable, Equatable, Sendable {
@@ -191,7 +232,10 @@ enum DataBackup {
             exportedAt: now,
             householdName: household.name ?? "",
             people: people.map {
-                .init(id: personIDs[$0.objectID] ?? "", name: $0.name ?? "", initial: $0.initial ?? "", colorHex: $0.colorHex ?? "")
+                .init(
+                    id: personIDs[$0.objectID] ?? "", name: $0.name ?? "", initial: $0.initial ?? "",
+                    colorHex: $0.colorHex ?? "", photoData: $0.photoData
+                )
             },
             accounts: accounts.map {
                 .init(
@@ -230,7 +274,10 @@ enum DataBackup {
             goals: ((household.goals as? Set<Goal>) ?? []).sorted {
                 ($0.name ?? "", $0.targetCents, $0.savedCents) < ($1.name ?? "", $1.targetCents, $1.savedCents)
             }.map {
-                .init(name: $0.name ?? "", targetCents: $0.targetCents, savedCents: $0.savedCents, deadline: $0.deadline)
+                .init(
+                    name: $0.name ?? "", targetCents: $0.targetCents, savedCents: $0.savedCents, deadline: $0.deadline,
+                    deposits: $0.sortedDeposits.map { .init(date: $0.date, amountCents: $0.amountCents) }
+                )
             },
             wishlistItems: ((household.wishlistItems as? Set<WishlistItem>) ?? []).sorted {
                 ($0.name ?? "", $0.priceCents, $0.priority) < ($1.name ?? "", $1.priceCents, $1.priority)
@@ -244,6 +291,16 @@ enum DataBackup {
                     categoryCode: $0.categoryCode ?? "", period: $0.periodRaw ?? "", thresholdCents: $0.thresholdCents,
                     isActive: $0.isActive, snoozedUntil: $0.snoozedUntil,
                     subcategoryID: $0.subcategory.flatMap { subcategoryIDs[$0.objectID] }
+                )
+            },
+            plannedPurchases: ((household.plannedPurchases as? Set<PlannedPurchase>) ?? []).sorted {
+                ($0.name ?? "", $0.priceCents, $0.installmentCents, $0.installmentCount, $0.startDate ?? .distantPast)
+                    < ($1.name ?? "", $1.priceCents, $1.installmentCents, $1.installmentCount, $1.startDate ?? .distantPast)
+            }.map {
+                .init(
+                    name: $0.name ?? "", priceCents: $0.priceCents, payment: $0.paymentRaw ?? "",
+                    installmentCount: $0.installmentCount, installmentCents: $0.installmentCents,
+                    downPaymentCents: $0.downPaymentCents, startDate: $0.startDate
                 )
             }
         )
@@ -423,6 +480,7 @@ enum DataBackup {
             person.name = record.name
             person.initial = record.initial
             person.colorHex = record.colorHex
+            person.photoData = record.photoData
             person.household = household
             people[record.id] = person
         }
@@ -491,6 +549,12 @@ enum DataBackup {
             goal.savedCents = record.savedCents
             goal.deadline = record.deadline
             goal.household = household
+            for depositRecord in record.deposits {
+                let deposit = make(GoalDeposit.self)
+                deposit.date = depositRecord.date
+                deposit.amountCents = depositRecord.amountCents
+                deposit.goal = goal
+            }
         }
 
         for record in file.wishlistItems {
@@ -500,6 +564,18 @@ enum DataBackup {
             item.priority = record.priority
             item.statusRaw = record.status
             item.household = household
+        }
+
+        for record in file.plannedPurchases ?? [] {
+            let plan = make(PlannedPurchase.self)
+            plan.name = record.name
+            plan.priceCents = record.priceCents
+            plan.paymentRaw = record.payment
+            plan.installmentCount = record.installmentCount
+            plan.installmentCents = record.installmentCents
+            plan.downPaymentCents = record.downPaymentCents
+            plan.startDate = record.startDate
+            plan.household = household
         }
 
         for record in file.exaggerationRules {

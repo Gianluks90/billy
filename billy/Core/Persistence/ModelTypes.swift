@@ -72,6 +72,11 @@ nonisolated enum WishlistStatus: String, CaseIterable, Sendable {
     case wanted, bought, dropped
 }
 
+/// How a planned purchase is paid: all at once, or in installments.
+nonisolated enum PlanPayment: String, CaseIterable, Sendable {
+    case once, installments
+}
+
 nonisolated enum ExaggerationPeriod: String, CaseIterable, Sendable {
     case week, month
 }

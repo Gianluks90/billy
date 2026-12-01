@@ -78,7 +78,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                ProfileSettingsSection()
                 ReminderSettingsSection()
+                CushionSettingsSection()
                 dataSection
                 backupSection
                 plusSection

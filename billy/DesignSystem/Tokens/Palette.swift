@@ -25,6 +25,12 @@ nonisolated enum PaletteRGB {
     /// Positive amounts. The light value is the brief's green; the dark one is a lighter green that stays readable on dark cards.
     static let positiveLight = RGB(hex: 0x0B7A43)
     static let positiveDark = RGB(hex: 0x4CD694)
+    /// "Tight" verdicts and warnings: a dark amber (light) and a lighter one (dark), readable as text on cards.
+    static let cautionLight = RGB(hex: 0x8A5A00)
+    static let cautionDark = RGB(hex: 0xF5B84A)
+    /// "No" verdicts and problems: a deep red (light) and a soft one (dark). Always next to words and a symbol.
+    static let negativeLight = RGB(hex: 0xB3261E)
+    static let negativeDark = RGB(hex: 0xFF8A80)
 }
 
 /// Semantic colors that follow light/dark. Use these instead of raw hex values in views.
@@ -35,6 +41,8 @@ enum Palette {
     static let muted = Color(light: PaletteRGB.mutedLight, dark: PaletteRGB.mutedDark)
     static let line = Color(light: PaletteRGB.lineLight, dark: PaletteRGB.lineDark)
     static let positive = Color(light: PaletteRGB.positiveLight, dark: PaletteRGB.positiveDark)
+    static let caution = Color(light: PaletteRGB.cautionLight, dark: PaletteRGB.cautionDark)
+    static let negative = Color(light: PaletteRGB.negativeLight, dark: PaletteRGB.negativeDark)
 }
 
 extension Color {

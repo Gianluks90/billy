@@ -53,6 +53,7 @@ enum HouseholdMaintenance {
         ((loser.subcategories as? Set<Subcategory>) ?? []).forEach { $0.household = winner }
         ((loser.recurringRules as? Set<RecurringRule>) ?? []).forEach { $0.household = winner }
         ((loser.goals as? Set<Goal>) ?? []).forEach { $0.household = winner }
+        ((loser.plannedPurchases as? Set<PlannedPurchase>) ?? []).forEach { $0.household = winner }
         ((loser.wishlistItems as? Set<WishlistItem>) ?? []).forEach { $0.household = winner }
         ((loser.exaggerationRules as? Set<ExaggerationRule>) ?? []).forEach { $0.household = winner }
         context.delete(loser)
@@ -68,6 +69,8 @@ enum HouseholdMaintenance {
             guard let keeper = group.first else { continue }
             for duplicate in group.dropFirst() {
                 ((duplicate.movements as? Set<Movement>) ?? []).forEach { $0.author = keeper }
+                // The photo was chosen on one of the two launches: don't lose it with the duplicate.
+                if keeper.photoData == nil { keeper.photoData = duplicate.photoData }
                 context.delete(duplicate)
             }
         }

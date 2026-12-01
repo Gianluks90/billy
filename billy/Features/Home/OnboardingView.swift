@@ -4,6 +4,7 @@
 //
 
 import CoreData
+import PhotosUI
 import SwiftUI
 
 /// Billy's welcome: a short conversation of sentences to complete. It asks the name, the first account and the
@@ -87,6 +88,10 @@ private struct NameStep: View {
     @State private var problem: String?
     @FocusState private var focused: Bool
 
+    /// The photo is optional: it is chosen here, kept until the name is confirmed, and saved with the person.
+    @State private var photoItem: PhotosPickerItem?
+    @State private var photoData: Data?
+
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -103,16 +108,50 @@ private struct NameStep: View {
                     #endif
             }
 
+            photoRow
+
             ProblemText(problem)
             ContinueButton("Piacere!", isDisabled: trimmedName.isEmpty, action: next)
         }
         .task { focused = true }
+        .task(id: photoItem) {
+            guard let item = photoItem else { return }
+            photoData = await item.profilePhotoData()
+            photoItem = nil
+        }
+    }
+
+    /// "If you like, a photo": the people you share an account with will see it. Never required.
+    private var photoRow: some View {
+        HStack(spacing: 14) {
+            AuthorBadge(
+                initial: trimmedName.first.map { String($0).uppercased() } ?? "", colorHex: theme.accent.hexString,
+                photoData: photoData, diameter: 56
+            )
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Se ti va, aggiungi una foto: la vedrà chi condividerà un conto con te.")
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.muted)
+                HStack(spacing: 8) {
+                    PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
+                        Label(photoData == nil ? "Scegli una foto" : "Cambia foto", systemImage: "photo")
+                    }
+                    if photoData != nil {
+                        Button("Togli") { photoData = nil }
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+            }
+        }
     }
 
     private func next() {
         guard !trimmedName.isEmpty else { return }
         do {
-            try HouseholdSetup.createIfNeeded(userName: trimmedName, colorHex: theme.accent.hexString, in: context)
+            try HouseholdSetup.createIfNeeded(
+                userName: trimmedName, colorHex: theme.accent.hexString, photoData: photoData, in: context
+            )
         } catch {
             problem = error.localizedDescription
         }

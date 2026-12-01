@@ -6,7 +6,9 @@
 import CoreData
 import SwiftUI
 
-/// The Charts tab: how spending (or income) changes month after month, and how the balance moves over time.
+/// The Dati tab: how spending (or income) changes month after month, and how the balance moves over time.
+/// Like the other tabs it has a native title in a `NavigationStack`: large at the top, and it stays in the bar,
+/// small, when the page scrolls.
 struct ChartsView: View {
     // Live queries: the charts redraw when accounts or movements change.
     @FetchRequest(sortDescriptors: [])
@@ -22,19 +24,22 @@ struct ChartsView: View {
         // Reading the results makes the dependency explicit: any insert, delete or edit re-evaluates the charts.
         let _ = (accounts.count, movements.count)
 
-        Group {
-            if let household = households.first, !accounts.isEmpty {
-                let snapshot = ChartsSnapshot(household: household)
-                if snapshot.hasHistory {
-                    ChartsContent(snapshot: snapshot)
+        NavigationStack {
+            Group {
+                if let household = households.first, !accounts.isEmpty {
+                    let snapshot = ChartsSnapshot(household: household)
+                    if snapshot.hasHistory {
+                        ChartsContent(snapshot: snapshot)
+                    } else {
+                        ChartsEmptyState()
+                    }
                 } else {
                     ChartsEmptyState()
                 }
-            } else {
-                ChartsEmptyState()
             }
+            .screenBackground()
+            .navigationTitle("Dati")
         }
-        .screenBackground()
     }
 }
 
@@ -73,10 +78,6 @@ private struct ChartsContent: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Grafici")
-                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
-                    .accessibilityAddTraits(.isHeader)
-
                 Picker("Cosa mostrare", selection: $mode) {
                     Text("Spese").tag(Mode.expense)
                     Text("Entrate").tag(Mode.income)
@@ -212,14 +213,14 @@ private struct ChartsContent: View {
     }
 }
 
-#Preview("Grafici · chiaro · viola") {
+#Preview("Dati · chiaro · viola") {
     ChartsView().previewScreen(accent: .violet, appearance: .light)
 }
 
-#Preview("Grafici · scuro · arancio") {
+#Preview("Dati · scuro · arancio") {
     ChartsView().previewScreen(accent: .orange, appearance: .dark)
 }
 
-#Preview("Grafici · vuoto") {
+#Preview("Dati · vuoto") {
     ChartsEmptyState().previewScreen()
 }

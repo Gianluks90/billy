@@ -13,6 +13,8 @@ struct HomeSnapshot: Equatable {
         let name: String
         let initial: String
         let colorHex: String
+        /// The profile photo, if the person chose one.
+        let photoData: Data?
     }
 
     struct NextDue: Equatable {
@@ -25,7 +27,7 @@ struct HomeSnapshot: Equatable {
         /// Where it comes from decides which screen a tap opens.
         enum Source: Equatable {
             case recurrence
-            /// A single movement dated in the future (the "Programmati").
+            /// A single movement dated in the future (the "Futuri").
             case planned
         }
     }
@@ -92,7 +94,8 @@ struct HomeSnapshot: Equatable {
                 id: $0.objectID.uriRepresentation().absoluteString,
                 name: $0.name ?? "",
                 initial: $0.initial ?? "",
-                colorHex: $0.colorHex ?? ""
+                colorHex: $0.colorHex ?? "",
+                photoData: $0.photoData
             )
         }
         userName = sortedPeople.first?.name ?? ""
@@ -107,7 +110,7 @@ struct HomeSnapshot: Equatable {
         total = Money(cents: totalCents, currencyCode: baseCurrency)
 
         // The sentence: what can be spent today and what is left, from the pay cycle when there is a main income.
-        // TODO(step 7e): goal allocations will be taken out here too.
+        // What was set aside for goals is out of the way: during the cycle (cycle), or all of it (no main income).
         let spendCents: Int64
         let leftCents: Int64
         switch PayCycleSnapshot.state(for: household, now: now, cushionCents: cushionCents, calendar: calendar) {
@@ -122,7 +125,7 @@ struct HomeSnapshot: Equatable {
         case .none:
             let budget = MonthBudget.make(
                 from: ForecastSnapshot.input(for: household, now: now, calendar: calendar),
-                now: now, cushionCents: cushionCents, calendar: calendar
+                now: now, cushionCents: cushionCents + GoalSnapshot.totalSavedCents(of: household), calendar: calendar
             )
             period = .untilEndOfMonth
             spendCents = budget.spendTodayCents
@@ -185,14 +188,14 @@ struct HomeSnapshot: Equatable {
         monthIncome = Money(cents: thisMonth?.incomeCents ?? 0, currencyCode: baseCurrency)
         monthExpenses = Money(cents: thisMonth?.expenseCents ?? 0, currencyCode: baseCurrency)
 
-        // Goal closest to its deadline.
+        // The goal closest to its deadline among the ones still to reach.
         let nextGoal = ((household.goals as? Set<Goal>) ?? [])
-            .filter { $0.targetCents > 0 }
+            .filter { $0.targetCents > 0 && $0.totalSavedCents < $0.targetCents }
             .min { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
         goal = nextGoal.map {
             GoalProgress(
                 name: $0.name ?? "",
-                saved: Money(cents: $0.savedCents, currencyCode: baseCurrency),
+                saved: Money(cents: $0.totalSavedCents, currencyCode: baseCurrency),
                 target: Money(cents: $0.targetCents, currencyCode: baseCurrency)
             )
         }

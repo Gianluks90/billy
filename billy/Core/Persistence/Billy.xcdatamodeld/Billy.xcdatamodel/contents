@@ -26,7 +26,13 @@
         <attribute name="name" attributeType="String" defaultValueString=""/>
         <attribute name="savedCents" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES"/>
         <attribute name="targetCents" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES"/>
+        <relationship name="deposits" optional="YES" toMany="YES" deletionRule="Cascade" destinationEntity="GoalDeposit" inverseName="goal" inverseEntity="GoalDeposit"/>
         <relationship name="household" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Household" inverseName="goals" inverseEntity="Household"/>
+    </entity>
+    <entity name="GoalDeposit" representedClassName="GoalDeposit" syncable="YES" codeGenerationType="class">
+        <attribute name="amountCents" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES"/>
+        <attribute name="date" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <relationship name="goal" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Goal" inverseName="deposits" inverseEntity="Goal"/>
     </entity>
     <entity name="Household" representedClassName="Household" syncable="YES" codeGenerationType="class">
         <attribute name="name" attributeType="String" defaultValueString=""/>
@@ -34,6 +40,7 @@
         <relationship name="exaggerationRules" optional="YES" toMany="YES" deletionRule="Cascade" destinationEntity="ExaggerationRule" inverseName="household" inverseEntity="ExaggerationRule"/>
         <relationship name="goals" optional="YES" toMany="YES" deletionRule="Cascade" destinationEntity="Goal" inverseName="household" inverseEntity="Goal"/>
         <relationship name="people" optional="YES" toMany="YES" deletionRule="Cascade" destinationEntity="Person" inverseName="household" inverseEntity="Person"/>
+        <relationship name="plannedPurchases" optional="YES" toMany="YES" deletionRule="Cascade" destinationEntity="PlannedPurchase" inverseName="household" inverseEntity="PlannedPurchase"/>
         <relationship name="recurringRules" optional="YES" toMany="YES" deletionRule="Cascade" destinationEntity="RecurringRule" inverseName="household" inverseEntity="RecurringRule"/>
         <relationship name="subcategories" optional="YES" toMany="YES" deletionRule="Cascade" destinationEntity="Subcategory" inverseName="household" inverseEntity="Subcategory"/>
         <relationship name="movements" optional="YES" toMany="YES" deletionRule="Cascade" destinationEntity="Movement" inverseName="household" inverseEntity="Movement"/>
@@ -43,6 +50,7 @@
         <attribute name="colorHex" attributeType="String" defaultValueString="4B2FF0"/>
         <attribute name="initial" attributeType="String" defaultValueString=""/>
         <attribute name="name" attributeType="String" defaultValueString=""/>
+        <attribute name="photoData" optional="YES" attributeType="Binary" allowsExternalBinaryDataStorage="YES"/>
         <attribute name="userRecordID" optional="YES" attributeType="String"/>
         <relationship name="household" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Household" inverseName="people" inverseEntity="Household"/>
         <relationship name="movements" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="Movement" inverseName="author" inverseEntity="Movement"/>
@@ -84,6 +92,16 @@
         <relationship name="household" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Household" inverseName="movements" inverseEntity="Household"/>
         <relationship name="recurringRule" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="RecurringRule" inverseName="movements" inverseEntity="RecurringRule"/>
         <relationship name="subcategory" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Subcategory" inverseName="movements" inverseEntity="Subcategory"/>
+    </entity>
+    <entity name="PlannedPurchase" representedClassName="PlannedPurchase" syncable="YES" codeGenerationType="class">
+        <attribute name="downPaymentCents" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES"/>
+        <attribute name="installmentCents" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES"/>
+        <attribute name="installmentCount" attributeType="Integer 16" defaultValueString="0" usesScalarValueType="YES"/>
+        <attribute name="name" attributeType="String" defaultValueString=""/>
+        <attribute name="paymentRaw" attributeType="String" defaultValueString="once"/>
+        <attribute name="priceCents" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES"/>
+        <attribute name="startDate" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <relationship name="household" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Household" inverseName="plannedPurchases" inverseEntity="Household"/>
     </entity>
     <entity name="WishlistItem" representedClassName="WishlistItem" syncable="YES" codeGenerationType="class">
         <attribute name="name" attributeType="String" defaultValueString=""/>
