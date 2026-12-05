@@ -22,7 +22,7 @@ struct PlansView: View {
     @FetchRequest(sortDescriptors: [
         NSSortDescriptor(keyPath: \PlannedPurchase.startDate, ascending: true),
         NSSortDescriptor(keyPath: \PlannedPurchase.name, ascending: true),
-    ])
+    ], predicate: .inPersonalHousehold)
     private var plans: FetchedResults<PlannedPurchase>
 
     @Environment(\.managedObjectContext) private var context

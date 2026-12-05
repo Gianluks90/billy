@@ -18,20 +18,24 @@ import SwiftUI
 /// (`TabView` + `.sidebarAdaptable`), and on Mac a split view nested there merges with the outer one and shifts
 /// the detail to the right by the width of the list.
 struct MovementsView: View {
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .personalHouseholds)
     private var households: FetchedResults<Household>
 
-    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Movement.date, ascending: false)])
+    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Movement.date, ascending: false)], predicate: .inPersonalHousehold)
     private var movements: FetchedResults<Movement>
 
-    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Account.name, ascending: true)])
+    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Account.name, ascending: true)], predicate: .inPersonalHousehold)
     private var accounts: FetchedResults<Account>
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .inPersonalHousehold)
     private var recurringRules: FetchedResults<RecurringRule>
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .inPersonalHousehold)
     private var plannedPurchases: FetchedResults<PlannedPurchase>
+
+    /// Only to redraw the "Conto in comune" row when it appears (a created or accepted account).
+    @FetchRequest(sortDescriptors: [], predicate: NSPredicate(format: "kindRaw == %@", HouseholdKind.common.rawValue))
+    private var commonHouseholds: FetchedResults<Household>
 
     @Environment(\.managedObjectContext) private var context
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -46,9 +50,11 @@ struct MovementsView: View {
         case recurrences
         case plans
         case planned
+        case common
 
         var id: String {
             switch self {
+            case .common: "common"
             case .newMovement: "new"
             case .editMovement(let movement): movement.objectID.uriRepresentation().absoluteString
             case .accounts: "accounts"
@@ -93,8 +99,12 @@ struct MovementsView: View {
         }
         .sensoryFeedback(.success, trigger: savedCount)
         .sheet(item: $sheet) { sheet in
-            if let household = households.first {
+            if case .common = sheet {
+                CommonAccountView()
+            } else if let household = households.first {
                 switch sheet {
+                case .common:
+                    EmptyView()
                 case .newMovement:
                     MovementForm(household: household, onSaved: { savedCount += 1 })
                 case .editMovement(let movement):
@@ -171,6 +181,13 @@ struct MovementsView: View {
                     subtitle: recurrencesSubtitle,
                     badge: dueRecurrenceCount
                 ) { sheet = .recurrences }
+                ManageRow(
+                    symbolName: "person.2.fill",
+                    tint: CategoryCode.casa.tintRGB,
+                    title: "Conto in comune",
+                    subtitle: commonSubtitle,
+                    badge: 0
+                ) { sheet = .common }
                 // Only while there is a plan: they are created from the Obiettivi tab, and count for nothing until
                 // they are activated.
                 if !plannedPurchases.isEmpty {
@@ -306,6 +323,17 @@ struct MovementsView: View {
         case 1: "1 ricorrenza"
         case let count: "\(count) ricorrenze"
         }
+    }
+
+    /// "con Anna" once somebody joined, otherwise what the account is for.
+    private var commonSubtitle: LocalizedStringResource {
+        guard let household = commonHouseholds.first else {
+            return "Dividi le spese con un'altra persona"
+        }
+        let others = CommonAccount.otherNames(in: household)
+        return others.isEmpty
+            ? "Invita una persona"
+            : "Con \(others.formatted(.list(type: .and)))"
     }
 
     private var plansSubtitle: LocalizedStringResource {

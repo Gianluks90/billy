@@ -13,13 +13,13 @@ import SwiftUI
 /// Where it is comes from the data (`OnboardingStep.current`): every answer is saved as soon as it is given,
 /// so closing the app halfway resumes from the right step. Each question after the name can be skipped.
 struct OnboardingView: View {
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .personalHouseholds)
     private var households: FetchedResults<Household>
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .inPersonalHousehold)
     private var accounts: FetchedResults<Account>
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .inPersonalHousehold)
     private var rules: FetchedResults<RecurringRule>
 
     @AppStorage(OnboardingProgress.inProgressKey) private var inProgress = false

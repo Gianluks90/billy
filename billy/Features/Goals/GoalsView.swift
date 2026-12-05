@@ -13,10 +13,10 @@ import SwiftUI
 /// A `NavigationStack` with the list; tapping a goal pushes its detail. Like the Movements tab it is NOT a split
 /// view: the tab already lives inside the app's sidebar.
 struct GoalsView: View {
-    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Goal.name, ascending: true)])
+    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Goal.name, ascending: true)], predicate: .inPersonalHousehold)
     private var goals: FetchedResults<Goal>
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .personalHouseholds)
     private var households: FetchedResults<Household>
 
     @Environment(\.managedObjectContext) private var context

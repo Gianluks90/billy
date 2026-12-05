@@ -8,6 +8,13 @@
 
 import Foundation
 
+/// What a household is for. Everybody has ONE personal household (their own money, never shared). The shared
+/// account lives in a SECOND household of kind `common`: it is the only graph that is shared through CloudKit.
+nonisolated enum HouseholdKind: String, CaseIterable, Sendable {
+    case personal
+    case common
+}
+
 /// Fixed spending categories. Stored as a string code, never as an entity or relationship,
 /// so data and analysis stay stable (and shares stay self-contained).
 nonisolated enum CategoryCode: String, CaseIterable, Sendable {

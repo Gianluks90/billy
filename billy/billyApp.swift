@@ -29,6 +29,13 @@ struct billyApp: App {
 
     @Environment(\.scenePhase) private var scenePhase
 
+    // Receives the CloudKit invitations to the common account (see AppDelegate).
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #else
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #endif
+
     init() {
         // Local unless the user chose iCloud AND has Plus. The choice is read once, here: changing it applies
         // at the next launch.
@@ -39,6 +46,8 @@ struct billyApp: App {
         )
         let persistence = PersistenceController(storageMode: mode)
         self.persistence = persistence
+        // The system hands invitations over outside SwiftUI: they need to find the stack.
+        PersistenceController.running = persistence
         // Now, not in `.task`: an action answered while the app is closed needs the delegate to exist already.
         let responder = NotificationResponder(context: persistence.viewContext)
         responder.start()
@@ -51,6 +60,7 @@ struct billyApp: App {
     var body: some Scene {
         WindowGroup {
             configured(RootView())
+                .invitationAlerts()
                 .task {
                     reminders.start()
                     purchases.start()

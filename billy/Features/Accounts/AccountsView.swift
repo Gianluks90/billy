@@ -15,8 +15,17 @@ struct AccountsView: View {
     @Environment(\.managedObjectContext) private var context
     @Environment(\.dismiss) private var dismiss
 
-    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Account.name, ascending: true)])
-    private var accounts: FetchedResults<Account>
+    // Only the accounts of THIS household: the personal list and the common one use the same screen.
+    @FetchRequest private var accounts: FetchedResults<Account>
+
+    init(household: Household, onChanged: @escaping () -> Void = {}) {
+        self.household = household
+        self.onChanged = onChanged
+        _accounts = FetchRequest(
+            sortDescriptors: [NSSortDescriptor(keyPath: \Account.name, ascending: true)],
+            predicate: .inHousehold(household)
+        )
+    }
 
     private enum Sheet: Identifiable {
         case new

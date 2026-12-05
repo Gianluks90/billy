@@ -282,7 +282,8 @@ struct MovementForm: View {
     private var requiresRepeat: Bool { editingRule != nil || startsRepeating }
 
     /// Only spending and income can repeat, and an existing movement can't be turned into a rule here.
-    private var canRepeat: Bool { editing == nil && draft.kind != .transfer }
+    /// Not in the common account: a rule there would be booked (and remembered) by both people's devices.
+    private var canRepeat: Bool { editing == nil && draft.kind != .transfer && !household.isCommon }
 
     private var kinds: [MovementKind] {
         requiresRepeat ? [.expense, .income] : MovementKind.allCases

@@ -17,7 +17,7 @@ struct RecurrencesView: View {
     @Environment(\.managedObjectContext) private var context
     @Environment(\.dismiss) private var dismiss
 
-    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \RecurringRule.name, ascending: true)])
+    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \RecurringRule.name, ascending: true)], predicate: .inPersonalHousehold)
     private var rules: FetchedResults<RecurringRule>
 
     private enum Sheet: Identifiable {

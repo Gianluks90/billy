@@ -22,7 +22,7 @@ extension PhotosPickerItem {
 /// The photo is saved on the person, in the household, so it reaches the other people of a shared account like any
 /// other data. The photo picker needs no permission: the app only receives the photo that was chosen.
 struct ProfileSettingsSection: View {
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .personalHouseholds)
     private var households: FetchedResults<Household>
 
     var body: some View {

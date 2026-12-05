@@ -11,13 +11,13 @@ import SwiftUI
 /// small, when the page scrolls.
 struct ChartsView: View {
     // Live queries: the charts redraw when accounts or movements change.
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .personalHouseholds)
     private var households: FetchedResults<Household>
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .inPersonalHousehold)
     private var accounts: FetchedResults<Account>
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .inPersonalHousehold)
     private var movements: FetchedResults<Movement>
 
     var body: some View {

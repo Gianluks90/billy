@@ -9,6 +9,15 @@
 
 import CoreData
 
+extension Household {
+    var kind: HouseholdKind {
+        get { HouseholdKind(rawValue: kindRaw ?? "") ?? .personal }
+        set { kindRaw = newValue.rawValue }
+    }
+
+    var isCommon: Bool { kind == .common }
+}
+
 extension Account {
     var kind: AccountKind {
         get { AccountKind(rawValue: kindRaw ?? "") ?? .bank }

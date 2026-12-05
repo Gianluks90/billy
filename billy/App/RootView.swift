@@ -26,10 +26,10 @@ struct RootView: View {
     /// Bumped after each successful save: drives the haptic confirmation.
     @State private var savedCount = 0
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .personalHouseholds)
     private var households: FetchedResults<Household>
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .inPersonalHousehold)
     private var accounts: FetchedResults<Account>
 
     /// Billy's welcome is running: the Home keeps the screen, so there is nothing to add yet.

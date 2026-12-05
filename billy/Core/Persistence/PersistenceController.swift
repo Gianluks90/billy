@@ -14,6 +14,13 @@ final class PersistenceController {
 
     static let cloudKitContainerIdentifier = "iCloud.com.gianlucamarino.billy"
 
+    static let privateStoreFileName = "Billy-private.sqlite"
+    static let sharedStoreFileName = "Billy-shared.sqlite"
+
+    /// The stack of the running app, so the system callbacks that arrive outside SwiftUI (accepting a CloudKit
+    /// invitation) can reach it. Set once, by `billyApp`.
+    nonisolated(unsafe) static var running: PersistenceController?
+
     let container: NSPersistentCloudKitContainer
 
     /// Store with the user's own data (CloudKit private database).
@@ -36,8 +43,8 @@ final class PersistenceController {
         let syncs = self.storageMode == .iCloud
         container = NSPersistentCloudKitContainer(name: "Billy")
 
-        let privateDescription = Self.makeDescription(fileName: "Billy-private.sqlite", inMemory: inMemory)
-        let sharedDescription = Self.makeDescription(fileName: "Billy-shared.sqlite", inMemory: inMemory)
+        let privateDescription = Self.makeDescription(fileName: Self.privateStoreFileName, inMemory: inMemory)
+        let sharedDescription = Self.makeDescription(fileName: Self.sharedStoreFileName, inMemory: inMemory)
 
         if syncs {
             let privateOptions = NSPersistentCloudKitContainerOptions(containerIdentifier: Self.cloudKitContainerIdentifier)
@@ -67,7 +74,23 @@ final class PersistenceController {
         // Pull remote (CloudKit) changes into the UI context automatically.
         container.viewContext.automaticallyMergesChangesFromParent = true
         container.viewContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+
+        // Every save of this device marks its household as "used now": it is what tells two households apart
+        // when iCloud brings an older copy next to the current one (see `HouseholdMaintenance`).
+        activityObserver = NotificationCenter.default.addObserver(
+            forName: .NSManagedObjectContextWillSave, object: container.viewContext, queue: nil
+        ) { notification in
+            guard let context = notification.object as? NSManagedObjectContext else { return }
+            // The notification is posted on the context's own queue (the main one for the view context).
+            MainActor.assumeIsolated { HouseholdActivity.stamp(context) }
+        }
     }
+
+    deinit {
+        if let activityObserver { NotificationCenter.default.removeObserver(activityObserver) }
+    }
+
+    private var activityObserver: NSObjectProtocol?
 
     private static func makeDescription(fileName: String, inMemory: Bool) -> NSPersistentStoreDescription {
         let url = inMemory

@@ -180,6 +180,8 @@ enum DataBackup {
     /// The household to export: the first one of the given store (the private one; `nil` = any, for single-store stacks).
     private static func household(in context: NSManagedObjectContext, store: NSPersistentStore?) throws -> Household {
         let request = Household.fetchRequest()
+        // The backup is the personal data: the common account belongs to two people and is not ours to export.
+        request.predicate = .personalHouseholds
         request.fetchLimit = 1
         if let store { request.affectedStores = [store] }
         guard let household = try context.fetch(request).first else { throw BackupError.nothingToExport }
@@ -189,7 +191,15 @@ enum DataBackup {
     static func exportJSON(
         from context: NSManagedObjectContext, store: NSPersistentStore? = nil, now: Date = .now
     ) throws -> Data {
-        let file = makeFile(from: try household(in: context, store: store), now: now)
+        try encode(makeFile(from: try household(in: context, store: store), now: now))
+    }
+
+    /// The backup of one given household (used to keep a copy of what is discarded when two households meet).
+    static func exportJSON(of household: Household, now: Date = .now) throws -> Data {
+        try encode(makeFile(from: household, now: now))
+    }
+
+    private static func encode(_ file: Backup.File) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .custom { date, encoder in
@@ -459,6 +469,12 @@ enum DataBackup {
             guard let name = entity.name else { continue }
             let request = NSFetchRequest<NSManagedObject>(entityName: name)
             if let store { request.affectedStores = [store] }
+            // The common household (and everything in it) is not part of the backup, so it is not replaced either.
+            if name == "Household" {
+                request.predicate = .personalHouseholds
+            } else if entity.relationshipsByName["household"] != nil {
+                request.predicate = .inPersonalHousehold
+            }
             for object in try context.fetch(request) { context.delete(object) }
         }
     }
