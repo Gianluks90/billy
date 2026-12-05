@@ -46,50 +46,134 @@ struct HouseholdMaintenanceTests {
         return household
     }
 
-    @Test func twoHouseholdsBecomeOne() throws {
+    @Test func twoPersonalHouseholdsBecomeOneAndTheMoneyIsNotCountedTwice() throws {
         let context = try makeContext()
         makeHousehold(context, movements: 3)
         makeHousehold(context, movements: 1)
         try context.save()
 
-        #expect(try HouseholdMaintenance.cleanUp(in: context))
+        #expect(try HouseholdMaintenance.cleanUp(in: context, archiveDirectory: nil))
 
         let households = try context.fetch(Household.fetchRequest())
         let household = try #require(households.first)
         #expect(households.count == 1)
-        #expect(household.movements?.count == 4)
-        #expect(household.accounts?.count == 2)
+        // Only what the surviving household had: nothing of the other one is added on top.
+        #expect(household.movements?.count == 3)
+        #expect(household.accounts?.count == 1)
+        #expect(try context.fetch(Account.fetchRequest()).count == 1)
     }
 
-    @Test func theBiggerHouseholdSurvives() throws {
+    @Test func theMostRecentlyUsedHouseholdSurvives() throws {
+        let context = try makeContext()
+        let old = makeHousehold(context, movements: 5)
+        let recent = makeHousehold(context, person: "Gian", movements: 1)
+        // The small one was edited just now (a balance corrected): that makes it the up-to-date one.
+        recent.modifiedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        try context.save()
+        let recentID = recent.objectID
+
+        try HouseholdMaintenance.cleanUp(in: context, archiveDirectory: nil)
+
+        let survivor = try #require(try context.fetch(Household.fetchRequest()).first)
+        #expect(survivor.objectID == recentID)
+        #expect(old.isDeleted || old.managedObjectContext == nil)
+    }
+
+    @Test func withoutAMarkTheLatestMovementDecides() throws {
         let context = try makeContext()
         let small = makeHousehold(context, movements: 1)
-        let big = makeHousehold(context, movements: 5)
+        let big = makeHousehold(context, movements: 5) // its last movement is the newest
         try context.save()
         let bigID = big.objectID
 
-        try HouseholdMaintenance.cleanUp(in: context)
+        try HouseholdMaintenance.cleanUp(in: context, archiveDirectory: nil)
 
         let survivor = try #require(try context.fetch(Household.fetchRequest()).first)
         #expect(survivor.objectID == bigID)
         #expect(small.isDeleted || small.managedObjectContext == nil)
     }
 
-    @Test func thePersonWhoLaunchedTwiceIsOnePerson() throws {
+    @Test func aFutureMovementDoesNotMakeAHouseholdMoreRecent() throws {
+        let context = try makeContext()
+        let used = makeHousehold(context, movements: 1)
+        used.modifiedAt = Date(timeIntervalSince1970: 1_750_000_000)
+        let planned = makeHousehold(context, movements: 1)
+        // A movement planned far in the future, in an older household.
+        let movement = try #require((planned.movements as? Set<Movement>)?.first)
+        movement.date = Date(timeIntervalSince1970: 4_000_000_000)
+        try context.save()
+        let usedID = used.objectID
+
+        try HouseholdMaintenance.cleanUp(in: context, archiveDirectory: nil, now: Date(timeIntervalSince1970: 1_760_000_000))
+
+        #expect(try #require(try context.fetch(Household.fetchRequest()).first).objectID == usedID)
+    }
+
+    @Test func whatIsDiscardedIsKeptAsABackupFile() throws {
+        let context = try makeContext()
+        makeHousehold(context, person: "Gian", movements: 5)
+        let old = makeHousehold(context, person: "Gian", movements: 1)
+        old.accounts?.forEach { ($0 as? Account)?.name = "Conto vecchio" }
+        try context.save()
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("billy-recovered-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        try HouseholdMaintenance.cleanUp(in: context, archiveDirectory: folder)
+
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        #expect(files.count == 1)
+        let data = try Data(contentsOf: try #require(files.first))
+        // It is a normal backup: it can be read back (and restored) from the settings.
+        #expect(try DataBackup.inspect(data).accounts == 1)
+        #expect(String(decoding: data, as: UTF8.self).contains("Conto vecchio"))
+    }
+
+    @Test func theCommonAccountIsNeverThrownAway() throws {
+        let context = try makeContext()
+        let first = makeHousehold(context, person: "Gian", movements: 2)
+        let second = makeHousehold(context, person: "Marta", movements: 1)
+        first.kind = .common
+        second.kind = .common
+        try context.save()
+
+        try HouseholdMaintenance.cleanUp(in: context, archiveDirectory: nil)
+
+        let households = try context.fetch(Household.fetchRequest())
+        #expect(households.count == 1)
+        // Both people's movements are still there.
+        #expect(households.first?.movements?.count == 3)
+    }
+
+    @Test func theSameFirstLaunchTwiceLeavesOnePerson() throws {
         let context = try makeContext()
         makeHousehold(context, person: "Gian")
         makeHousehold(context, person: "gian")
         try context.save()
 
-        try HouseholdMaintenance.cleanUp(in: context)
+        try HouseholdMaintenance.cleanUp(in: context, archiveDirectory: nil)
 
         let household = try #require(try context.fetch(Household.fetchRequest()).first)
+        #expect(try context.fetch(Household.fetchRequest()).count == 1)
         #expect(household.people?.count == 1)
         let person = try #require(household.sortedPeople.first)
-        // Every movement still has its author, the one who stayed.
         let authors = ((household.movements as? Set<Movement>) ?? []).compactMap(\.author)
-        #expect(authors.count == 2)
         #expect(authors.allSatisfy { $0 == person })
+    }
+
+    @Test func savingMarksTheHouseholdAsUsedNow() throws {
+        let context = try makeContext()
+        let household = makeHousehold(context)
+        try context.save()
+        #expect(household.modifiedAt == nil)
+
+        // The stamp is put by the app's stack on every save; here it is applied directly.
+        let account = try #require(household.sortedAccounts.first)
+        account.name = "Rinominato"
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        HouseholdActivity.stamp(context, now: now)
+
+        #expect(household.modifiedAt == now)
     }
 
     @Test func differentPeopleStayDifferent() throws {
@@ -101,7 +185,7 @@ struct HouseholdMaintenanceTests {
         makeHousehold(context, person: "Marta")
         try context.save()
 
-        try HouseholdMaintenance.cleanUp(in: context)
+        try HouseholdMaintenance.cleanUp(in: context, archiveDirectory: nil)
 
         let merged = try #require(try context.fetch(Household.fetchRequest()).first)
         #expect(Set(merged.sortedPeople.map { $0.name ?? "" }) == ["Gian", "Marta"])
@@ -112,7 +196,7 @@ struct HouseholdMaintenanceTests {
         makeHousehold(context)
         try context.save()
 
-        #expect(try HouseholdMaintenance.cleanUp(in: context) == false)
+        #expect(try HouseholdMaintenance.cleanUp(in: context, archiveDirectory: nil) == false)
         #expect(try context.fetch(Household.fetchRequest()).count == 1)
     }
 
@@ -141,7 +225,7 @@ struct HouseholdMaintenanceTests {
         book(at: due, rule: nil)
         try context.save()
 
-        try HouseholdMaintenance.cleanUp(in: context)
+        try HouseholdMaintenance.cleanUp(in: context, archiveDirectory: nil)
 
         #expect(household.movements?.count == 4)
         #expect(rule.movements?.count == 2)

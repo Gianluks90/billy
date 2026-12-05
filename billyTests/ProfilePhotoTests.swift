@@ -166,7 +166,7 @@ struct ProfilePhotoDataTests {
         twin.household = other
         try context.save()
 
-        _ = try HouseholdMaintenance.cleanUp(in: context)
+        _ = try HouseholdMaintenance.cleanUp(in: context, archiveDirectory: nil)
 
         #expect(try context.fetch(Household.fetchRequest()).count == 1)
         let people = try context.fetch(Person.fetchRequest())
