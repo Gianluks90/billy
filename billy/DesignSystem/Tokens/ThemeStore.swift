@@ -20,18 +20,30 @@ final class ThemeStore {
         didSet { save(appearance.rawValue, forKey: Keys.appearance) }
     }
 
+    /// How Billy talks (the words only, never the numbers).
+    var tone: BillyTone {
+        didSet { save(tone.rawValue, forKey: Keys.tone) }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults?
 
     private enum Keys {
         static let accent = "theme.accent"
         static let appearance = "theme.appearance"
+        static let tone = BillyTone.storageKey
     }
 
     /// Pass `defaults` to load and persist the choices (the app does); leave it nil for previews and tests.
-    init(accent: AccentPreset = .violet, appearance: Appearance = .system, defaults: UserDefaults? = nil) {
+    init(
+        accent: AccentPreset = .violet,
+        appearance: Appearance = .system,
+        tone: BillyTone = .amichevole,
+        defaults: UserDefaults? = nil
+    ) {
         self.defaults = defaults
         self.accent = defaults?.string(forKey: Keys.accent).flatMap(AccentPreset.init(rawValue:)) ?? accent
         self.appearance = defaults?.string(forKey: Keys.appearance).flatMap(Appearance.init(rawValue:)) ?? appearance
+        self.tone = defaults?.string(forKey: Keys.tone).flatMap(BillyTone.init(rawValue:)) ?? tone
     }
 
     private func save(_ value: String, forKey key: String) {

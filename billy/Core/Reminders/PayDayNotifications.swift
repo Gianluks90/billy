@@ -180,7 +180,7 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
             }
         } catch PayDayResponse.ResponseError.invalidAmount {
             // Nobody is looking at the screen: say it with a notification, once.
-            say(String(localized: "Non ho capito l'importo. Apri Billy e registralo da lì."))
+            say(BillyVoice.message(for: .amountNotUnderstood, tone: BillyTone.stored()))
         } catch {
             say(error.localizedDescription)
         }

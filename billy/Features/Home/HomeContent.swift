@@ -8,7 +8,7 @@ import SwiftUI
 /// The Home layout: header, living sentence, then the blocks.
 /// One column on iPhone; on iPad and Mac the blocks flow into an adaptive grid with a ~700 pt maximum width.
 ///
-/// The texts here are the "friendly" tone written by hand. TODO(step 8): they come from `BillyVoice`.
+/// The words come from `BillyVoice`, in the tone the user chose (Settings).
 struct HomeContent: View {
     let snapshot: HomeSnapshot
     /// Called when the user taps the next payment: the Home opens the recurring payments.
@@ -17,10 +17,13 @@ struct HomeContent: View {
     var onShowPlanned: () -> Void = {}
     /// Called when the user taps "Questo mese": the app opens the Charts tab.
     var onShowCharts: () -> Void = {}
+    /// Called when the user answers what Billy noticed about the spending.
+    var onNudgeAnswer: (Exaggeration, ExaggerationAnswer) -> Void = { _, _ in }
     /// Called when the user taps their dot: the settings open.
     var onShowSettings: () -> Void = {}
 
     @Environment(\.locale) private var locale
+    @Environment(ThemeStore.self) private var theme
 
     var body: some View {
         ScrollView {
@@ -40,13 +43,7 @@ struct HomeContent: View {
                     spacing: Metrics.blockSpacing
                 ) {
                     if let nudge = snapshot.nudge {
-                        NudgeCard(
-                            message: "\(nudge.subject): \(nudge.amount.formattedCompact(locale: locale)) questa settimana, il doppio del solito. Non starai esagerando?",
-                            primaryTitle: "Tienilo d'occhio",
-                            secondaryTitle: "Sto bene così",
-                            primaryAction: {}, // TODO(step 8): create the exaggeration rule
-                            secondaryAction: {} // TODO(step 8): snooze until the next period
-                        )
+                        nudgeCard(for: nudge)
                     }
 
                     HomeStats(
@@ -74,7 +71,10 @@ struct HomeContent: View {
                             title: goal.name,
                             saved: goal.saved,
                             target: goal.target,
-                            message: "Ci sei quasi, \(snapshot.userName): \(goal.percent)%"
+                            message: LocalizedStringKey(BillyVoice.message(
+                                for: .goalProgress(goal: goal.name, percent: goal.percent, userName: snapshot.userName),
+                                tone: theme.tone
+                            ))
                         )
                     }
                 }
@@ -85,49 +85,62 @@ struct HomeContent: View {
         }
     }
 
-    /// One localizable string with the figures between `**`, so translators can reorder the words.
-    /// Four cases: the pay cycle (adds up or not), waiting for the pay to be written down, or no main income (the
-    /// accounts up to the end of the month).
+    /// Billy's nudge about the spending: the question, in the chosen tone, and the answers that fit it.
+    @ViewBuilder
+    private func nudgeCard(for nudge: Exaggeration) -> some View {
+        let subject = nudge.subcategory ?? String(localized: nudge.category.title)
+        let spent = Money(cents: nudge.spentCents, currencyCode: nudge.currencyCode).formattedCompact(locale: locale)
+
+        switch nudge.kind {
+        case .suggestion:
+            let usual = Money(cents: nudge.usualCents ?? 0, currencyCode: nudge.currencyCode).formattedCompact(locale: locale)
+            NudgeCard(
+                message: BillyVoice.message(for: .exaggeration(subject: subject, spent: spent, usual: usual), tone: theme.tone),
+                primaryTitle: "Tienilo d'occhio",
+                secondaryTitle: "Sto bene così",
+                tertiaryTitle: "È una settimana speciale",
+                primaryAction: { onNudgeAnswer(nudge, .watch) },
+                secondaryAction: { onNudgeAnswer(nudge, .fine) },
+                tertiaryAction: { onNudgeAnswer(nudge, .special) }
+            )
+        case .overThreshold:
+            let threshold = Money(cents: nudge.thresholdCents ?? 0, currencyCode: nudge.currencyCode).formattedCompact(locale: locale)
+            NudgeCard(
+                message: BillyVoice.message(
+                    for: .overThreshold(subject: subject, spent: spent, threshold: threshold, period: nudge.period),
+                    tone: theme.tone
+                ),
+                primaryTitle: "Ho capito",
+                secondaryTitle: "Smetti di osservarlo",
+                primaryAction: { onNudgeAnswer(nudge, .acknowledge) },
+                secondaryAction: { onNudgeAnswer(nudge, .stopWatching) }
+            )
+        }
+    }
+
+    /// One localizable string with the figures between `**`, so translators can reorder the words. The words are
+    /// `BillyVoice`'s (tone included); here only the figures are prepared.
     private var sentence: String {
         let name = snapshot.userName
-        let short = snapshot.leftInPeriod.cents < 0
         let missing = Money(cents: -snapshot.leftInPeriod.cents, currencyCode: snapshot.leftInPeriod.currencyCode)
             .formattedCompact(locale: locale)
         let spend = snapshot.spendToday.formattedCompact(locale: locale)
         let left = snapshot.leftInPeriod.formattedCompact(locale: locale)
+        let short = snapshot.leftInPeriod.cents < 0
 
-        switch snapshot.period {
+        let line: HomeLine = switch snapshot.period {
         case .waitingForPay:
-            if name.isEmpty {
-                return String(localized: "La paga di questo mese non è ancora registrata. Appena arriva, ti dico quanto ti avanza.", comment: "Home sentence while the pay is due and not written down yet.")
-            }
-            return String(localized: "Ciao \(name), la paga di questo mese non è ancora registrata. Appena arriva, ti dico quanto ti avanza.", comment: "Home sentence while the pay is due and not written down yet. The first value is the user's name.")
-
+            .waitingForPay(name: name)
         case .untilPayDay(let payDay):
-            let day = payDay.formatted(Date.FormatStyle().day().month(.wide).locale(locale))
-            if short {
-                if name.isEmpty {
-                    return String(localized: "Occhio: con quello che è già previsto, per arrivare al \(day) mancano **\(missing)**. Per oggi meglio andarci piano.", comment: "Home sentence when the pay does not last until the next pay day. First the next pay day (a date), then the bold figure: how much is missing.")
-                }
-                return String(localized: "Occhio, \(name): con quello che è già previsto, per arrivare al \(day) mancano **\(missing)**. Per oggi meglio andarci piano.", comment: "Home sentence when the pay does not last until the next pay day. The user's name, then the next pay day (a date), then the bold figure: how much is missing.")
-            }
-            if name.isEmpty {
-                return String(localized: "Tutto a posto. Oggi puoi spendere fino a **\(spend)** e dello stipendio ti restano **\(left)** fino al \(day).", comment: "Home sentence. The bold figures are today's budget and what is left of the pay; then the next pay day (a date).")
-            }
-            return String(localized: "Tutto a posto, \(name). Oggi puoi spendere fino a **\(spend)** e dello stipendio ti restano **\(left)** fino al \(day).", comment: "Home sentence. The user's name, then today's budget and what is left of the pay (bold), then the next pay day (a date).")
-
+            short
+                ? .shortUntilPayDay(name: name, missing: missing, day: payDay.formatted(Date.FormatStyle().day().month(.wide).locale(locale)))
+                : .untilPayDay(name: name, spend: spend, left: left, day: payDay.formatted(Date.FormatStyle().day().month(.wide).locale(locale)))
         case .untilEndOfMonth:
-            if short {
-                if name.isEmpty {
-                    return String(localized: "Occhio: con quello che è già previsto, a fine mese mancano **\(missing)**. Per oggi meglio andarci piano.", comment: "Home sentence when the month does not add up. The bold figure is how much is missing at the end of the month.")
-                }
-                return String(localized: "Occhio, \(name): con quello che è già previsto, a fine mese mancano **\(missing)**. Per oggi meglio andarci piano.", comment: "Home sentence when the month does not add up. First is the user's name, then the bold figure: how much is missing at the end of the month.")
-            }
-            if name.isEmpty {
-                return String(localized: "Tutto a posto. Oggi puoi spendere fino a **\(spend)** e a fine mese ti restano **\(left)**.", comment: "Home sentence. The two bold figures are today's budget and what is left at the end of the month.")
-            }
-            return String(localized: "Tutto a posto, \(name). Oggi puoi spendere fino a **\(spend)** e a fine mese ti restano **\(left)**.", comment: "Home sentence. First is the user's name, then today's budget and what is left at the end of the month (the two figures between ** are highlighted).")
+            short
+                ? .shortUntilEndOfMonth(name: name, missing: missing)
+                : .untilEndOfMonth(name: name, spend: spend, left: left)
         }
+        return BillyVoice.message(for: .home(line), tone: theme.tone)
     }
 }
 

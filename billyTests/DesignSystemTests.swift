@@ -234,8 +234,13 @@ struct HomeSnapshotTests {
 
     @Test func restaurantNudgeAddsUpTheWeek() throws {
         let nudge = try #require(try snapshot().nudge)
-        #expect(nudge.subject == "Ristorante")
-        #expect(nudge.amount == Money(cents: 18_600))
+        #expect(nudge.subcategory == "Ristorante")
+        #expect(nudge.spentCents == 18_600)
+        #expect(nudge.thresholdCents == 12_000)
+        guard case .overThreshold = nudge.kind else {
+            Issue.record("The sample restaurant rule is over its threshold, not a suggestion")
+            return
+        }
     }
 
     @Test func theSentenceFiguresComeFromTheCycleOrTheMonth() throws {

@@ -86,7 +86,7 @@ final class ReminderCoordinator {
         } else {
             plan = [] // Reminders are off: this removes the ones already scheduled.
         }
-        await scheduler.sync(plan, locale: locale, calendar: calendar)
+        await scheduler.sync(plan, locale: locale, tone: BillyTone.stored(in: defaults), calendar: calendar)
     }
 
     /// Step 1: the automatic rules write their due payments down. Saves only if something changed, so the save

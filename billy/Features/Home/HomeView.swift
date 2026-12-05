@@ -11,16 +11,16 @@ struct HomeView: View {
     // Like live queries on the database: the Home refreshes when the data changes. Accounts, movements and rules are
     // watched too (not only the household), so adding or removing them updates the figures right away; changes
     // INSIDE an object (a photo, a goal's deposits) come through `dataVersion`, below.
-    @FetchRequest(sortDescriptors: [], animation: .default)
+    @FetchRequest(sortDescriptors: [], predicate: .personalHouseholds, animation: .default)
     private var households: FetchedResults<Household>
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .inPersonalHousehold)
     private var accounts: FetchedResults<Account>
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .inPersonalHousehold)
     private var movements: FetchedResults<Movement>
 
-    @FetchRequest(sortDescriptors: [])
+    @FetchRequest(sortDescriptors: [], predicate: .inPersonalHousehold)
     private var recurringRules: FetchedResults<RecurringRule>
 
     @Environment(\.managedObjectContext) private var context
@@ -60,6 +60,7 @@ struct HomeView: View {
                     onShowRecurrences: { showsRecurrences = true },
                     onShowPlanned: { showsPlanned = true },
                     onShowCharts: onShowCharts,
+                    onNudgeAnswer: { nudge, answer in answerNudge(nudge, answer, in: household) },
                     onShowSettings: {
                         #if os(macOS)
                         openSettings()
@@ -94,6 +95,18 @@ struct HomeView: View {
                 PlannedMovementsView(household: household)
             }
         }
+    }
+
+    /// What the user answered to Billy's question about the spending. The Home redraws by itself afterwards
+    /// (a saved rule, or a remembered answer through `dataVersion`).
+    private func answerNudge(_ nudge: Exaggeration, _ answer: ExaggerationAnswer, in household: Household) {
+        do {
+            try ExaggerationActions.apply(answer, to: nudge, household: household, context: context)
+        } catch {
+            // Nothing was saved: the question simply stays where it is.
+        }
+        // A remembered answer (kept in UserDefaults) changes no object, so the Home is told to look again.
+        dataVersion += 1
     }
 }
 

@@ -44,12 +44,6 @@ struct HomeSnapshot: Equatable {
         }
     }
 
-    /// A category (or subcategory) that went over the user's threshold in the current period.
-    struct NudgeInfo: Equatable {
-        let subject: String
-        let amount: Money
-    }
-
     let userName: String
     let people: [PersonBadge]
     /// What the two figures of the sentence are about.
@@ -71,7 +65,8 @@ struct HomeSnapshot: Equatable {
     let accountCount: Int
     let nextDue: NextDue?
     let goal: GoalProgress?
-    let nudge: NudgeInfo?
+    /// What Billy noticed about spending, if anything (at most one thing at a time).
+    let nudge: Exaggeration?
     /// Income and spending written down so far this month (transfers never count).
     let monthIncome: Money
     let monthExpenses: Money
@@ -85,7 +80,8 @@ struct HomeSnapshot: Equatable {
         household: Household,
         now: Date = .now,
         calendar: Calendar = .current,
-        cushionCents: Int64 = 0
+        cushionCents: Int64 = 0,
+        exaggerationMemory: ExaggerationMemory = ExaggerationMemory()
     ) {
         // People. TODO(step 6): "who am I" comes from the CloudKit user record; for now the first by name.
         let sortedPeople = ((household.people as? Set<Person>) ?? []).sorted { ($0.name ?? "") < ($1.name ?? "") }
@@ -200,31 +196,7 @@ struct HomeSnapshot: Equatable {
             )
         }
 
-        // Exaggeration: an active, not snoozed rule whose spending in the period is above its threshold.
-        // TODO(step 8): the real detection (1.8x the median of 8 weeks) and the "once per period" rules.
-        let movements = (household.movements as? Set<Movement>) ?? []
-        let rules = ((household.exaggerationRules as? Set<ExaggerationRule>) ?? []).sorted { ($0.categoryCode ?? "") < ($1.categoryCode ?? "") }
-        nudge = rules.lazy
-            .filter { $0.isActive && ($0.snoozedUntil ?? .distantPast) <= now }
-            .compactMap { rule -> NudgeInfo? in
-                let windowStart = switch rule.period {
-                case .week: calendar.date(byAdding: .day, value: -7, to: now) ?? now
-                case .month: calendar.date(byAdding: .month, value: -1, to: now) ?? now
-                }
-                let spent = movements
-                    .filter { movement in
-                        movement.kind == .expense
-                            && movement.categoryCode == rule.categoryCode
-                            && (rule.subcategory == nil || movement.subcategory == rule.subcategory)
-                            && (movement.date.map { $0 >= windowStart && $0 <= now } ?? false)
-                    }
-                    .reduce(Int64(0)) { $0 + $1.amountCents }
-                guard spent > rule.thresholdCents else { return nil }
-                return NudgeInfo(
-                    subject: rule.subcategory?.name ?? String(localized: rule.category.title),
-                    amount: Money(cents: spent, currencyCode: baseCurrency)
-                )
-            }
-            .first
+        // Exaggeration: Billy noticed a category that went up (see `ExaggerationDetector`).
+        nudge = ExaggerationSnapshot.detect(for: household, memory: exaggerationMemory, now: now, calendar: calendar)
     }
 }

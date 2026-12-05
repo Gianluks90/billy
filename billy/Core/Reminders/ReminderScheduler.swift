@@ -59,19 +59,14 @@ struct SystemNotificationCenter: NotificationScheduling {
     }
 }
 
-/// The words of a reminder. TODO(step 8): they come from `BillyVoice`, with the three tones.
+/// The words of a reminder: the figures are prepared here, the words are `BillyVoice`'s (in the user's tone).
 /// The name is whatever the user typed ("Affitto"), so the text can't add an article in front of it.
 nonisolated enum ReminderCopy {
-    static func body(name: String, amount: Money, daysBefore: Int, locale: Locale) -> String {
-        let figure = amount.formattedCompact(locale: locale)
-        switch daysBefore {
-        case 0:
-            return String(localized: "Psst, \(name) (\(figure)) scade oggi.", comment: "Reminder: first is the name of the payment, second its amount.")
-        case 1:
-            return String(localized: "Psst, \(name) (\(figure)) scade domani.", comment: "Reminder: first is the name of the payment, second its amount.")
-        default:
-            return String(localized: "Psst, \(name) (\(figure)) arriva tra \(daysBefore) giorni.", comment: "Reminder: first is the name of the payment, second its amount, third the number of days left.")
-        }
+    static func body(name: String, amount: Money, daysBefore: Int, locale: Locale, tone: BillyTone = .amichevole) -> String {
+        BillyVoice.message(
+            for: .expenseReminder(name: name, amount: amount.formattedCompact(locale: locale), daysBefore: daysBefore),
+            tone: tone
+        )
     }
 }
 
@@ -94,19 +89,17 @@ extension ReminderCopy {
         )
     }
 
-    /// "È giorno di paga" on the day, "Ieri era giorno di paga" the day after.
-    static func payDayTitle(followUp: Bool) -> String {
-        followUp
-            ? String(localized: "Ieri era giorno di paga")
-            : String(localized: "È giorno di paga")
+    /// "È giorno di paga" on the day, "Ieri era giorno di paga" the day after (friendly tone).
+    static func payDayTitle(followUp: Bool, tone: BillyTone = .amichevole) -> String {
+        BillyVoice.message(for: .payDayTitle(followUp: followUp), tone: tone)
     }
 
     /// The name is what the user typed ("Stipendio"), so no article in front of it. The figure is the "usually" amount.
-    static func payDayBody(name: String, amount: Money, followUp: Bool, locale: Locale) -> String {
-        let figure = amount.formattedCompact(locale: locale)
-        return followUp
-            ? String(localized: "\(name) non è ancora registrato. Di solito sono \(figure): lo facciamo adesso?", comment: "Pay day follow-up: first is the name of the income, second its usual amount.")
-            : String(localized: "Quando registriamo \(name)? Di solito sono \(figure).", comment: "Pay day: first is the name of the income, second its usual amount.")
+    static func payDayBody(name: String, amount: Money, followUp: Bool, locale: Locale, tone: BillyTone = .amichevole) -> String {
+        BillyVoice.message(
+            for: .payDay(name: name, usualAmount: amount.formattedCompact(locale: locale), followUp: followUp),
+            tone: tone
+        )
     }
 }
 
@@ -115,7 +108,7 @@ extension ReminderCopy {
 struct ReminderScheduler {
     let center: any NotificationScheduling
 
-    func sync(_ plan: [PlannedReminder], locale: Locale, calendar: Calendar = .current) async {
+    func sync(_ plan: [PlannedReminder], locale: Locale, tone: BillyTone = .amichevole, calendar: Calendar = .current) async {
         let ours = await center.pendingIdentifiers().filter { $0.hasPrefix(ReminderPlanner.identifierPrefix) }
         center.removePending(identifiers: ours)
 
@@ -130,11 +123,11 @@ struct ReminderScheduler {
             switch reminder.kind {
             case .expense:
                 title = "Billy"
-                body = ReminderCopy.body(name: reminder.name, amount: reminder.amount, daysBefore: reminder.daysBefore, locale: locale)
+                body = ReminderCopy.body(name: reminder.name, amount: reminder.amount, daysBefore: reminder.daysBefore, locale: locale, tone: tone)
             case .payDay, .payDayFollowUp:
                 let followUp = reminder.kind == .payDayFollowUp
-                title = ReminderCopy.payDayTitle(followUp: followUp)
-                body = ReminderCopy.payDayBody(name: reminder.name, amount: reminder.amount, followUp: followUp, locale: locale)
+                title = ReminderCopy.payDayTitle(followUp: followUp, tone: tone)
+                body = ReminderCopy.payDayBody(name: reminder.name, amount: reminder.amount, followUp: followUp, locale: locale, tone: tone)
                 category = PayDayAction.categoryIdentifier // the actions to answer right there
             }
             try? await center.schedule(

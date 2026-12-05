@@ -79,6 +79,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 ProfileSettingsSection()
+                BillySettingsSection()
                 ReminderSettingsSection()
                 CushionSettingsSection()
                 dataSection
